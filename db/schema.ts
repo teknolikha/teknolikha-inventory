@@ -1,0 +1,233 @@
+import {
+  index,
+  integer,
+  pgTable,
+  real,
+  text,
+  timestamp,
+  uniqueIndex,
+} from "drizzle-orm/pg-core";
+
+const createdAt = timestamp("created_at", {
+  withTimezone: true,
+  mode: "string",
+})
+  .notNull()
+  .defaultNow();
+const updatedAt = timestamp("updated_at", {
+  withTimezone: true,
+  mode: "string",
+})
+  .notNull()
+  .defaultNow();
+
+export const organizations = pgTable("organizations", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  address: text("address").notNull().default(""),
+  tin: text("tin").notNull().default(""),
+  email: text("email").notNull().default(""),
+  phone: text("phone").notNull().default(""),
+  logoUrl: text("logo_url").notNull().default("/teknolikha-logo.svg"),
+  invoicePrefix: text("invoice_prefix").notNull().default("TKI-INV"),
+  quotePrefix: text("quote_prefix").notNull().default("TKI-QT"),
+  paymentInstructions: text("payment_instructions").notNull().default(""),
+  createdAt,
+  updatedAt,
+});
+
+export const users = pgTable(
+  "users",
+  {
+    id: text("id").primaryKey(),
+    email: text("email").notNull(),
+    name: text("name").notNull(),
+    passwordHash: text("password_hash").notNull(),
+    role: text("role").notNull().default("staff"),
+    status: text("status").notNull().default("active"),
+    createdAt,
+    updatedAt,
+  },
+  (table) => [
+    uniqueIndex("users_email_unique").on(table.email),
+  ],
+);
+
+export const customers = pgTable(
+  "customers",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull(),
+    name: text("name").notNull(),
+    contactName: text("contact_name").notNull().default(""),
+    email: text("email").notNull().default(""),
+    phone: text("phone").notNull().default(""),
+    billingAddress: text("billing_address").notNull().default(""),
+    tin: text("tin").notNull().default(""),
+    paymentTerms: text("payment_terms").notNull().default("Due on receipt"),
+    isActive: integer("is_active").notNull().default(1),
+    createdAt,
+    updatedAt,
+  },
+  (table) => [index("customers_organization_idx").on(table.organizationId)],
+);
+
+export const items = pgTable(
+  "items",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull(),
+    name: text("name").notNull(),
+    description: text("description").notNull().default(""),
+    sku: text("sku").notNull().default(""),
+    unit: text("unit").notNull().default("piece"),
+    sellingPrice: integer("selling_price").notNull().default(0),
+    isActive: integer("is_active").notNull().default(1),
+    createdAt,
+    updatedAt,
+  },
+  (table) => [index("items_organization_idx").on(table.organizationId)],
+);
+
+export const quotes = pgTable(
+  "quotes",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull(),
+    number: text("number").notNull(),
+    customerId: text("customer_id").notNull(),
+    quoteDate: text("quote_date").notNull(),
+    subject: text("subject").notNull().default(""),
+    terms: text("terms").notNull().default(""),
+    status: text("status").notNull().default("draft"),
+    subtotal: integer("subtotal").notNull().default(0),
+    total: integer("total").notNull().default(0),
+    convertedInvoiceId: text("converted_invoice_id"),
+    createdBy: text("created_by").notNull(),
+    createdAt,
+    updatedAt,
+  },
+  (table) => [
+    uniqueIndex("quotes_number_unique").on(table.number),
+    index("quotes_customer_idx").on(table.customerId),
+    index("quotes_status_idx").on(table.status),
+  ],
+);
+
+export const quoteItems = pgTable(
+  "quote_items",
+  {
+    id: text("id").primaryKey(),
+    quoteId: text("quote_id").notNull(),
+    itemId: text("item_id"),
+    description: text("description").notNull(),
+    quantity: real("quantity").notNull().default(1),
+    unit: text("unit").notNull().default("piece"),
+    unitPrice: integer("unit_price").notNull().default(0),
+    amount: integer("amount").notNull().default(0),
+    sortOrder: integer("sort_order").notNull().default(0),
+  },
+  (table) => [index("quote_items_quote_idx").on(table.quoteId)],
+);
+
+export const invoices = pgTable(
+  "invoices",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull(),
+    number: text("number").notNull(),
+    customerId: text("customer_id").notNull(),
+    quoteId: text("quote_id"),
+    invoiceDate: text("invoice_date").notNull(),
+    dueDate: text("due_date").notNull(),
+    subject: text("subject").notNull().default(""),
+    terms: text("terms").notNull().default(""),
+    status: text("status").notNull().default("draft"),
+    subtotal: integer("subtotal").notNull().default(0),
+    total: integer("total").notNull().default(0),
+    paidAmount: integer("paid_amount").notNull().default(0),
+    createdBy: text("created_by").notNull(),
+    createdAt,
+    updatedAt,
+  },
+  (table) => [
+    uniqueIndex("invoices_number_unique").on(table.number),
+    index("invoices_customer_idx").on(table.customerId),
+    index("invoices_status_idx").on(table.status),
+    index("invoices_date_idx").on(table.invoiceDate),
+  ],
+);
+
+export const invoiceItems = pgTable(
+  "invoice_items",
+  {
+    id: text("id").primaryKey(),
+    invoiceId: text("invoice_id").notNull(),
+    itemId: text("item_id"),
+    description: text("description").notNull(),
+    quantity: real("quantity").notNull().default(1),
+    unit: text("unit").notNull().default("piece"),
+    unitPrice: integer("unit_price").notNull().default(0),
+    amount: integer("amount").notNull().default(0),
+    sortOrder: integer("sort_order").notNull().default(0),
+  },
+  (table) => [index("invoice_items_invoice_idx").on(table.invoiceId)],
+);
+
+export const payments = pgTable(
+  "payments",
+  {
+    id: text("id").primaryKey(),
+    invoiceId: text("invoice_id").notNull(),
+    paymentDate: text("payment_date").notNull(),
+    amount: integer("amount").notNull(),
+    method: text("method").notNull().default("Cash"),
+    reference: text("reference").notNull().default(""),
+    notes: text("notes").notNull().default(""),
+    createdBy: text("created_by").notNull(),
+    createdAt,
+  },
+  (table) => [
+    index("payments_invoice_idx").on(table.invoiceId),
+    index("payments_date_idx").on(table.paymentDate),
+  ],
+);
+
+export const expenseCategories = pgTable(
+  "expense_categories",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull(),
+    name: text("name").notNull(),
+    isActive: integer("is_active").notNull().default(1),
+    createdAt,
+    updatedAt,
+  },
+  (table) => [
+    uniqueIndex("expense_categories_name_unique").on(
+      table.organizationId,
+      table.name,
+    ),
+  ],
+);
+
+export const expenses = pgTable(
+  "expenses",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull(),
+    categoryId: text("category_id").notNull(),
+    expenseDate: text("expense_date").notNull(),
+    amount: integer("amount").notNull(),
+    payee: text("payee").notNull().default(""),
+    paymentMethod: text("payment_method").notNull().default("Cash"),
+    notes: text("notes").notNull().default(""),
+    createdBy: text("created_by").notNull(),
+    createdAt,
+    updatedAt,
+  },
+  (table) => [
+    index("expenses_category_idx").on(table.categoryId),
+    index("expenses_date_idx").on(table.expenseDate),
+  ],
+);

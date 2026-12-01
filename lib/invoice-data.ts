@@ -1,0 +1,203 @@
+import { desc, eq } from "drizzle-orm";
+import { getDb } from "../db";
+import {
+  customers,
+  expenseCategories,
+  expenses,
+  invoiceItems,
+  invoices,
+  items,
+  organizations,
+  payments,
+  quoteItems,
+  quotes,
+  users,
+} from "../db/schema";
+
+const ORGANIZATION_ID = "teknolikha";
+
+export type AppIdentity = {
+  userId: string;
+  displayName: string;
+  email: string;
+};
+
+export type AppMember = Omit<
+  typeof users.$inferSelect,
+  "passwordHash"
+>;
+
+const publicUserColumns = {
+  id: users.id,
+  email: users.email,
+  name: users.name,
+  role: users.role,
+  status: users.status,
+  createdAt: users.createdAt,
+  updatedAt: users.updatedAt,
+};
+
+export type AppSnapshot = {
+  member: AppMember;
+  organization: typeof organizations.$inferSelect;
+  customers: (typeof customers.$inferSelect)[];
+  items: (typeof items.$inferSelect)[];
+  quotes: (typeof quotes.$inferSelect)[];
+  quoteItems: (typeof quoteItems.$inferSelect)[];
+  invoices: (typeof invoices.$inferSelect)[];
+  invoiceItems: (typeof invoiceItems.$inferSelect)[];
+  payments: (typeof payments.$inferSelect)[];
+  expenseCategories: (typeof expenseCategories.$inferSelect)[];
+  expenses: (typeof expenses.$inferSelect)[];
+  users: AppMember[];
+};
+
+export class AppAccessError extends Error {}
+
+export function isoDate() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+export function newId() {
+  return crypto.randomUUID();
+}
+
+export function toCents(value: unknown) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? Math.max(0, Math.round(parsed * 100)) : 0;
+}
+
+export async function ensureMember(identity: AppIdentity): Promise<AppMember> {
+  const db = getDb();
+  const [member] = await db
+    .select(publicUserColumns)
+    .from(users)
+    .where(eq(users.id, identity.userId))
+    .limit(1);
+
+  if (!member || member.status !== "active") {
+    throw new AppAccessError(
+      "Your account is inactive or no longer has access. Ask an administrator to help.",
+    );
+  }
+
+  return member;
+}
+
+export async function getSnapshot(identity: AppIdentity): Promise<AppSnapshot> {
+  const member = await ensureMember(identity);
+  const db = getDb();
+  const [organization] = await db
+    .select()
+    .from(organizations)
+    .where(eq(organizations.id, ORGANIZATION_ID))
+    .limit(1);
+
+  if (!organization) {
+    throw new Error("Teknolikha organization profile is unavailable.");
+  }
+
+  const [
+    customerRows,
+    itemRows,
+    quoteRows,
+    quoteItemRows,
+    invoiceRows,
+    invoiceItemRows,
+    paymentRows,
+    categoryRows,
+    expenseRows,
+    userRows,
+  ] = await Promise.all([
+    db
+      .select()
+      .from(customers)
+      .where(eq(customers.organizationId, ORGANIZATION_ID))
+      .orderBy(desc(customers.updatedAt)),
+    db
+      .select()
+      .from(items)
+      .where(eq(items.organizationId, ORGANIZATION_ID))
+      .orderBy(desc(items.updatedAt)),
+    db
+      .select()
+      .from(quotes)
+      .where(eq(quotes.organizationId, ORGANIZATION_ID))
+      .orderBy(desc(quotes.quoteDate), desc(quotes.createdAt)),
+    db.select().from(quoteItems).orderBy(quoteItems.sortOrder),
+    db
+      .select()
+      .from(invoices)
+      .where(eq(invoices.organizationId, ORGANIZATION_ID))
+      .orderBy(desc(invoices.invoiceDate), desc(invoices.createdAt)),
+    db.select().from(invoiceItems).orderBy(invoiceItems.sortOrder),
+    db
+      .select()
+      .from(payments)
+      .orderBy(desc(payments.paymentDate), desc(payments.createdAt)),
+    db
+      .select()
+      .from(expenseCategories)
+      .where(eq(expenseCategories.organizationId, ORGANIZATION_ID))
+      .orderBy(expenseCategories.name),
+    db
+      .select()
+      .from(expenses)
+      .where(eq(expenses.organizationId, ORGANIZATION_ID))
+      .orderBy(desc(expenses.expenseDate), desc(expenses.createdAt)),
+    db.select(publicUserColumns).from(users).orderBy(users.name),
+  ]);
+
+  return {
+    member,
+    organization,
+    customers: customerRows,
+    items: itemRows,
+    quotes: quoteRows,
+    quoteItems: quoteItemRows,
+    invoices: invoiceRows,
+    invoiceItems: invoiceItemRows,
+    payments: paymentRows,
+    expenseCategories: categoryRows,
+    expenses: expenseRows,
+    users: userRows,
+  };
+}
+
+export async function requireAdmin(member: AppMember) {
+  if (member.role !== "admin") {
+    throw new AppAccessError("Only an administrator can change this setting.");
+  }
+}
+
+export function assertOwnOrganization(organizationId: string) {
+  if (organizationId !== ORGANIZATION_ID) {
+    throw new AppAccessError("That record belongs to another organization.");
+  }
+}
+
+export async function nextDocumentNumber(kind: "invoice" | "quote") {
+  const db = getDb();
+  const year = new Date().getFullYear();
+  const [organization] = await db
+    .select()
+    .from(organizations)
+    .where(eq(organizations.id, ORGANIZATION_ID))
+    .limit(1);
+  const prefix =
+    kind === "invoice"
+      ? organization?.invoicePrefix || "TKI-INV"
+      : organization?.quotePrefix || "TKI-QT";
+  const rows =
+    kind === "invoice"
+      ? await db.select({ number: invoices.number }).from(invoices)
+      : await db.select({ number: quotes.number }).from(quotes);
+  const matching = rows
+    .map((row) => row.number)
+    .filter((number) => number.startsWith(`${prefix}-${year}-`));
+  const max = matching.reduce((highest, number) => {
+    const suffix = Number(number.split("-").at(-1));
+    return Number.isFinite(suffix) ? Math.max(highest, suffix) : highest;
+  }, 0);
+  return `${prefix}-${year}-${String(max + 1).padStart(4, "0")}`;
+}
