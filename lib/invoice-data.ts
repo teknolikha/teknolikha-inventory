@@ -145,7 +145,7 @@ export async function getSnapshot(identity: AppIdentity): Promise<AppSnapshot> {
       .from(expenses)
       .where(eq(expenses.organizationId, ORGANIZATION_ID))
       .orderBy(desc(expenses.expenseDate), desc(expenses.createdAt)),
-    db.select(publicUserColumns).from(users).orderBy(users.name),
+    member.role === "admin" ? db.select(publicUserColumns).from(users).orderBy(users.name) : [],
   ]);
 
   return {

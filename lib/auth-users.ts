@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { compare, hash } from "bcryptjs";
-import { count, eq } from "drizzle-orm";
+import { and, count, eq } from "drizzle-orm";
 import { getDb } from "../db";
 import { expenseCategories, organizations, users } from "../db/schema";
 
@@ -67,6 +67,23 @@ export async function hashPassword(password: string): Promise<string> {
   }
 
   return hash(password, 12);
+}
+
+export async function changeOwnPassword(userId: string, current: string, replacement: string) {
+  const db = getDb();
+  const [account] = await db.select({ hash: users.passwordHash }).from(users)
+    .where(and(eq(users.id, userId), eq(users.status, "active"))).limit(1);
+  if (!account || !current || !(await compare(current, account.hash))) {
+    throw new SetupError("Your current password is incorrect.");
+  }
+  if (Buffer.byteLength(replacement, "utf8") > 72) {
+    throw new SetupError("The new password must fit within 72 UTF-8 bytes.");
+  }
+  const passwordHash = await hashPassword(replacement);
+  const changed = await db.update(users).set({ passwordHash, updatedAt: new Date().toISOString() })
+    .where(and(eq(users.id, userId), eq(users.status, "active"), eq(users.passwordHash, account.hash)))
+    .returning({ id: users.id });
+  if (!changed.length) throw new SetupError("Your account changed. Sign in again and retry.");
 }
 
 export async function getCredentialsUser(

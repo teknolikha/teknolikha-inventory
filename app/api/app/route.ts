@@ -1,6 +1,7 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { auth } from "@/auth";
-import { hashPassword } from "@/lib/auth-users";
+import { changeOwnPassword, hashPassword, SetupError } from "@/lib/auth-users";
+import { packDescription, pieceUnit } from "@/lib/document-lines";
 import { getDb } from "../../../db";
 import {
   customers,
@@ -34,6 +35,7 @@ const ORGANIZATION_ID = "teknolikha";
 type RecordInput = Record<string, unknown>;
 type LineInput = {
   itemId?: string;
+  itemName?: string;
   description?: string;
   quantity?: number | string;
   unit?: string;
@@ -75,13 +77,13 @@ function parseLines(value: unknown) {
     .map((line, index) => {
       const quantity = Math.max(0.01, Number(line.quantity) || 1);
       const unitPrice = toCents(line.unitPrice);
-      const description = text(line.description);
+      const description = packDescription(text(line.itemId) ? text(line.itemName) : "", text(line.description));
       return {
         id: newId(),
         itemId: text(line.itemId) || null,
         description,
         quantity,
-        unit: text(line.unit, "piece"),
+        unit: pieceUnit(text(line.unit) || "pc", quantity),
         unitPrice,
         amount: Math.round(quantity * unitPrice),
         sortOrder: index,
@@ -214,7 +216,7 @@ async function saveItem(data: RecordInput) {
     name: required(data.name, "Item name"),
     description: text(data.description),
     sku: text(data.sku),
-    unit: text(data.unit, "piece"),
+    unit: text(data.unit) || "pc",
     sellingPrice: toCents(data.sellingPrice),
     isActive: data.isActive === false ? 0 : 1,
     updatedAt: now,
@@ -360,27 +362,49 @@ async function saveInvoice(data: RecordInput, memberId: string) {
     ...documentDiscount,
     updatedAt: now,
   };
-  let invoiceId = id;
   if (id) {
     const existing = await ownInvoice(id);
     if (existing.status === "void") throw new AppAccessError("Void invoices cannot be changed.");
-    const paidAmount = Math.min(existing.paidAmount, documentDiscount.total);
+    const paidAmount = existing.paidAmount;
+    if (paidAmount > documentDiscount.total) throw new AppAccessError("The invoice total cannot be less than payments already received.");
     const paymentStatus = paidAmount <= 0 ? status : paidAmount >= documentDiscount.total ? "paid" : "partially_paid";
-    await db.update(invoices).set({ ...values, paidAmount, status: paymentStatus }).where(eq(invoices.id, id));
-    await db.delete(invoiceItems).where(eq(invoiceItems.invoiceId, id));
-  } else {
-    invoiceId = newId();
-    await db.insert(invoices).values({
-      id: invoiceId,
-      organizationId: ORGANIZATION_ID,
-      number: await nextDocumentNumber("invoice"),
-      quoteId: text(data.quoteId) || null,
-      paidAmount: 0,
-      createdBy: memberId,
-      ...values,
-    });
+    await db.batch([
+      db.update(invoices).set({ ...values, status: paymentStatus }).where(eq(invoices.id, id)),
+      db.delete(invoiceItems).where(eq(invoiceItems.invoiceId, id)),
+      db.insert(invoiceItems).values(lines.map((line) => ({ ...line, invoiceId: id }))),
+    ]);
+    return;
   }
-  await db.insert(invoiceItems).values(lines.map((line) => ({ ...line, invoiceId })));
+
+  const deposit = asRecord(data.downPayment);
+  const rawAmount = Number(deposit.amount ?? 0);
+  const amount = Math.round(rawAmount * 100);
+  if (!Number.isFinite(rawAmount) || rawAmount < 0 || amount > documentDiscount.total || (rawAmount > 0 && amount === 0)) {
+    throw new AppAccessError("Enter a down payment between zero and the discounted invoice total.");
+  }
+  const requestId = text(data.creationId);
+  const invoiceId = /^[a-f0-9-]{36}$/i.test(requestId) ? requestId : newId();
+  if (requestId) {
+    const [saved] = await db.select({ creator: invoices.createdBy, org: invoices.organizationId })
+      .from(invoices).where(eq(invoices.id, invoiceId)).limit(1);
+    if (saved?.creator === memberId && saved.org === ORGANIZATION_ID) return;
+  }
+  const create = db.insert(invoices).values({
+    ...values, id: invoiceId, organizationId: ORGANIZATION_ID,
+    number: await nextDocumentNumber("invoice"), quoteId: text(data.quoteId) || null,
+    createdBy: memberId, paidAmount: amount,
+    status: amount ? (amount === documentDiscount.total ? "paid" : "partially_paid") : status,
+  });
+  const entries = db.insert(invoiceItems).values(lines.map((line) => ({ ...line, invoiceId })));
+  if (amount) {
+    await db.batch([create, entries, db.insert(payments).values({
+      id: newId(), invoiceId, amount, createdBy: memberId,
+      paymentDate: date(deposit.paymentDate || values.invoiceDate),
+      method: text(deposit.method) || "Cash", reference: text(deposit.reference), notes: "Down payment",
+    })]);
+  } else {
+    await db.batch([create, entries]);
+  }
 }
 
 async function deleteInvoice(data: RecordInput) {
@@ -403,25 +427,21 @@ async function recordPayment(data: RecordInput, memberId: string) {
   if (!amount) throw new AppAccessError("Enter a payment amount greater than zero.");
   const remaining = Math.max(0, invoice.total - invoice.paidAmount);
   if (amount > remaining) throw new AppAccessError("Payment cannot exceed the remaining balance.");
-  const paidAmount = invoice.paidAmount + amount;
-  await db.insert(payments).values({
-    id: newId(),
-    invoiceId: invoice.id,
-    paymentDate: date(data.paymentDate),
-    amount,
-    method: text(data.method, "Cash"),
-    reference: text(data.reference),
-    notes: text(data.notes),
-    createdBy: memberId,
-  });
-  await db
-    .update(invoices)
-    .set({
-      paidAmount,
-      status: paidAmount >= invoice.total ? "paid" : "partially_paid",
-      updatedAt: new Date().toISOString(),
-    })
-    .where(eq(invoices.id, invoice.id));
+  const receipt = await db.execute(sql`
+    WITH credited AS (
+      UPDATE ${invoices}
+      SET paid_amount = paid_amount + ${amount},
+          status = CASE WHEN paid_amount + ${amount} = total THEN 'paid' ELSE 'partially_paid' END,
+          updated_at = ${new Date().toISOString()}
+      WHERE id = ${invoice.id} AND status <> 'void' AND total - paid_amount >= ${amount}
+      RETURNING id
+    )
+    INSERT INTO ${payments} (id, invoice_id, payment_date, amount, method, reference, notes, created_by)
+    SELECT ${newId()}, id, ${date(data.paymentDate)}, ${amount}, ${text(data.method, "Cash")},
+           ${text(data.reference)}, ${text(data.notes)}, ${memberId} FROM credited
+    RETURNING id
+  `);
+  if (!receipt.rows.length) throw new AppAccessError("The balance changed. Refresh the invoice and check the amount.");
 }
 
 async function voidInvoice(data: RecordInput) {
@@ -562,7 +582,7 @@ async function saveUser(data: RecordInput) {
 }
 
 function message(error: unknown) {
-  if (error instanceof AppAccessError) return error.message;
+  if (error instanceof AppAccessError || error instanceof SetupError) return error.message;
   if (
     error instanceof Error &&
     (error.message.includes("UNIQUE constraint failed") ||
@@ -602,9 +622,15 @@ export async function POST(request: Request) {
       case "deleteInvoice": await deleteInvoice(data); break;
       case "recordPayment": await recordPayment(data, member.id); break;
       case "voidInvoice": await voidInvoice(data); break;
-      case "saveExpense": await requireAdmin(member).then(() => saveExpense(data, member.id)); break;
-      case "deleteExpense": await requireAdmin(member).then(() => deleteExpense(data)); break;
-      case "saveExpenseCategory": await requireAdmin(member).then(() => saveExpenseCategory(data)); break;
+      case "changePassword":
+        await changeOwnPassword(member.id, passwordValue(data.currentPassword), passwordValue(data.newPassword));
+        break;
+      case "saveExpense": await saveExpense(data, member.id); break;
+      case "deleteExpense": await deleteExpense(data); break;
+      case "saveExpenseCategory":
+        if (asId(data.id)) await requireAdmin(member);
+        await saveExpenseCategory(data);
+        break;
       case "deleteExpenseCategory": await requireAdmin(member).then(() => deleteExpenseCategory(data)); break;
       case "saveOrganization": await requireAdmin(member).then(() => saveOrganization(data)); break;
       case "saveUser": await requireAdmin(member).then(() => saveUser(data)); break;
@@ -613,6 +639,6 @@ export async function POST(request: Request) {
 
     return Response.json({ snapshot: await getSnapshot(identity) });
   } catch (error) {
-    return Response.json({ error: message(error) }, { status: error instanceof AppAccessError ? 400 : 500 });
+    return Response.json({ error: message(error) }, { status: error instanceof AppAccessError || error instanceof SetupError ? 400 : 500 });
   }
 }
