@@ -101,6 +101,9 @@ export const quotes = pgTable(
     terms: text("terms").notNull().default(""),
     status: text("status").notNull().default("draft"),
     subtotal: integer("subtotal").notNull().default(0),
+    discountType: text("discount_type").notNull().default("none"),
+    // Percentages are stored as basis points (e.g. 12.5% = 1250); exact discounts use centavos.
+    discountValue: integer("discount_value").notNull().default(0),
     total: integer("total").notNull().default(0),
     convertedInvoiceId: text("converted_invoice_id"),
     createdBy: text("created_by").notNull(),
@@ -144,6 +147,9 @@ export const invoices = pgTable(
     terms: text("terms").notNull().default(""),
     status: text("status").notNull().default("draft"),
     subtotal: integer("subtotal").notNull().default(0),
+    // Percentages are stored as basis points (e.g. 12.5% = 1250); exact discounts use centavos.
+    discountType: text("discount_type").notNull().default("none"),
+    discountValue: integer("discount_value").notNull().default(0),
     total: integer("total").notNull().default(0),
     paidAmount: integer("paid_amount").notNull().default(0),
     createdBy: text("created_by").notNull(),

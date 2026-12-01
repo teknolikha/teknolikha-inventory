@@ -96,6 +96,32 @@ function total(lines: ReturnType<typeof parseLines>) {
   return lines.reduce((sum, line) => sum + line.amount, 0);
 }
 
+function discount(data: RecordInput, subtotal: number) {
+  const requestedType = text(data.discountType);
+  const discountType = ["percent", "amount"].includes(requestedType)
+    ? requestedType
+    : "none";
+  const requestedValue = Math.max(0, Number(data.discountValue) || 0);
+  const discountValue =
+    discountType === "percent"
+      ? Math.min(10000, Math.round(requestedValue * 100))
+      : discountType === "amount"
+        ? Math.min(subtotal, toCents(requestedValue))
+        : 0;
+  const discountAmount =
+    discountType === "percent"
+      ? Math.round((subtotal * discountValue) / 10000)
+      : discountType === "amount"
+        ? discountValue
+        : 0;
+
+  return {
+    discountType,
+    discountValue,
+    total: Math.max(0, subtotal - discountAmount),
+  };
+}
+
 async function currentIdentity() {
   const session = await auth();
   const user = session?.user;
@@ -215,7 +241,8 @@ async function saveQuote(data: RecordInput, memberId: string) {
   const customerId = required(data.customerId, "Customer");
   await ownCustomer(customerId);
   const lines = parseLines(data.lines);
-  const documentTotal = total(lines);
+  const subtotal = total(lines);
+  const documentDiscount = discount(data, subtotal);
   const status = ["draft", "sent", "approved", "declined"].includes(text(data.status))
     ? text(data.status)
     : "draft";
@@ -225,8 +252,8 @@ async function saveQuote(data: RecordInput, memberId: string) {
     subject: text(data.subject),
     terms: text(data.terms),
     status,
-    subtotal: documentTotal,
-    total: documentTotal,
+    subtotal,
+    ...documentDiscount,
     updatedAt: now,
   };
 
@@ -283,6 +310,8 @@ async function convertQuote(data: RecordInput, memberId: string) {
     terms: quote.terms,
     status: "draft",
     subtotal: quote.subtotal,
+    discountType: quote.discountType,
+    discountValue: quote.discountValue,
     total: quote.total,
     paidAmount: 0,
     createdBy: memberId,
@@ -314,7 +343,8 @@ async function saveInvoice(data: RecordInput, memberId: string) {
   const customerId = required(data.customerId, "Customer");
   await ownCustomer(customerId);
   const lines = parseLines(data.lines);
-  const documentTotal = total(lines);
+  const subtotal = total(lines);
+  const documentDiscount = discount(data, subtotal);
   const requestedStatus = text(data.status);
   const status = ["draft", "sent", "partially_paid", "paid", "overdue", "void"].includes(requestedStatus)
     ? requestedStatus
@@ -326,16 +356,16 @@ async function saveInvoice(data: RecordInput, memberId: string) {
     subject: text(data.subject),
     terms: text(data.terms),
     status,
-    subtotal: documentTotal,
-    total: documentTotal,
+    subtotal,
+    ...documentDiscount,
     updatedAt: now,
   };
   let invoiceId = id;
   if (id) {
     const existing = await ownInvoice(id);
     if (existing.status === "void") throw new AppAccessError("Void invoices cannot be changed.");
-    const paidAmount = Math.min(existing.paidAmount, documentTotal);
-    const paymentStatus = paidAmount <= 0 ? status : paidAmount >= documentTotal ? "paid" : "partially_paid";
+    const paidAmount = Math.min(existing.paidAmount, documentDiscount.total);
+    const paymentStatus = paidAmount <= 0 ? status : paidAmount >= documentDiscount.total ? "paid" : "partially_paid";
     await db.update(invoices).set({ ...values, paidAmount, status: paymentStatus }).where(eq(invoices.id, id));
     await db.delete(invoiceItems).where(eq(invoiceItems.invoiceId, id));
   } else {
