@@ -1,4 +1,4 @@
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { getDb } from "../db";
 import {
   customers,
@@ -134,6 +134,7 @@ export async function getSnapshot(identity: AppIdentity): Promise<AppSnapshot> {
     db
       .select()
       .from(payments)
+      .where(member.role === "admin" ? undefined : eq(payments.createdBy, member.id))
       .orderBy(desc(payments.paymentDate), desc(payments.createdAt)),
     db
       .select()
@@ -143,7 +144,7 @@ export async function getSnapshot(identity: AppIdentity): Promise<AppSnapshot> {
     db
       .select()
       .from(expenses)
-      .where(eq(expenses.organizationId, ORGANIZATION_ID))
+      .where(and(eq(expenses.organizationId, ORGANIZATION_ID), member.role === "admin" ? undefined : eq(expenses.createdBy, member.id)))
       .orderBy(desc(expenses.expenseDate), desc(expenses.createdAt)),
     member.role === "admin" ? db.select(publicUserColumns).from(users).orderBy(users.name) : [],
   ]);

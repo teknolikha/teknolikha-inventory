@@ -5,8 +5,8 @@ export const metadata: Metadata = {
   title: "Teknolikha Invoice Center",
   description: "Private invoicing, quotations, payments, and expenses for Teknolikha.",
   icons: {
-    icon: "/favicon.svg",
-    shortcut: "/favicon.svg",
+    icon: "/favicon.svg?v=teknolikha",
+    shortcut: "/favicon.svg?v=teknolikha",
   },
 };
 

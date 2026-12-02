@@ -8,7 +8,7 @@ type Customer = AppSnapshot["customers"][number];
 
 export function buildDocumentPdf(
   type: "Quote" | "Invoice",
-  document: { number: string; date: string; dueDate?: string; subject: string; terms: string; subtotal: number; discountType: string; discountValue: number; total: number; paidAmount?: number },
+  document: { number: string; date: string; dueDate?: string; subject: string; terms: string; subtotal: number; discountType: string; discountValue: number; total: number; rewardDiscount?: number; paidAmount?: number },
   organization: AppSnapshot["organization"],
   customer: Customer | undefined,
   lines: { itemName: string; description: string; quantity: number; unit: string; unitPrice: number; amount: number }[],
@@ -75,6 +75,7 @@ export function buildDocumentPdf(
   const totalsRows = [
     ["Subtotal", pdfMoney(document.subtotal)],
     ...(totals.discountAmount ? [[discountLabel(totals.discountType, document.discountValue), `-${pdfMoney(totals.discountAmount)}`]] : []),
+    ...(document.rewardDiscount ? [["Rewards redeemed", `-${pdfMoney(document.rewardDiscount)}`]] : []),
     ["Total", pdfMoney(document.total)],
     ...(typeof document.paidAmount === "number" ? [["Down payment / payments", `-${pdfMoney(document.paidAmount)}`], ["Balance due", pdfMoney(Math.max(0, document.total - document.paidAmount))]] : []),
   ];

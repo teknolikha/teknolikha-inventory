@@ -1,4 +1,4 @@
-import { eq, sql } from "drizzle-orm";
+import { desc, eq, sql } from "drizzle-orm";
 import { auth } from "@/auth";
 import { changeOwnPassword, hashPassword, SetupError } from "@/lib/auth-users";
 import { packDescription, pieceUnit } from "@/lib/document-lines";
@@ -18,6 +18,7 @@ import {
 } from "../../../db/schema";
 import {
   AppAccessError,
+  type AppMember,
   assertOwnOrganization,
   ensureMember,
   getSnapshot,
@@ -170,10 +171,10 @@ async function ownInvoice(id: string) {
   return record;
 }
 
-async function ownExpense(id: string) {
+async function ownExpense(id: string, member: AppMember) {
   const db = getDb();
   const [record] = await db.select().from(expenses).where(eq(expenses.id, id)).limit(1);
-  if (!record) throw new AppAccessError("Expense was not found.");
+  if (!record || (member.role !== "admin" && record.createdBy !== member.id)) throw new AppAccessError("Expense was not found.");
   assertOwnOrganization(record.organizationId);
   return record;
 }
@@ -189,6 +190,7 @@ async function saveCustomer(data: RecordInput) {
     phone: text(data.phone),
     billingAddress: text(data.billingAddress),
     tin: text(data.tin),
+    ...(typeof data.rewardsActive === "boolean" ? { rewardsActive: data.rewardsActive } : {}),
     paymentTerms: text(data.paymentTerms, "Due on receipt"),
     isActive: data.isActive === false ? 0 : 1,
     updatedAt: now,
@@ -197,8 +199,11 @@ async function saveCustomer(data: RecordInput) {
     await ownCustomer(id);
     await db.update(customers).set(values).where(eq(customers.id, id));
   } else {
-    await db.insert(customers).values({ id: newId(), organizationId: ORGANIZATION_ID, ...values });
+    const createdId = newId();
+    await db.insert(customers).values({ id: createdId, organizationId: ORGANIZATION_ID, ...values });
+    return createdId;
   }
+  return id;
 }
 
 async function deleteCustomer(data: RecordInput) {
@@ -225,8 +230,11 @@ async function saveItem(data: RecordInput) {
     await ownItem(id);
     await db.update(items).set(values).where(eq(items.id, id));
   } else {
-    await db.insert(items).values({ id: newId(), organizationId: ORGANIZATION_ID, ...values });
+    const createdId = newId();
+    await db.insert(items).values({ id: createdId, organizationId: ORGANIZATION_ID, ...values });
+    return createdId;
   }
+  return id;
 }
 
 async function deleteItem(data: RecordInput) {
@@ -364,10 +372,12 @@ async function saveInvoice(data: RecordInput, memberId: string) {
   };
   if (id) {
     const existing = await ownInvoice(id);
+    values.total -= existing.rewardDiscount;
+    if (existing.rewardDiscount && status === "draft") throw new AppAccessError("An invoice with redeemed rewards must remain issued.");
     if (existing.status === "void") throw new AppAccessError("Void invoices cannot be changed.");
     const paidAmount = existing.paidAmount;
-    if (paidAmount > documentDiscount.total) throw new AppAccessError("The invoice total cannot be less than payments already received.");
-    const paymentStatus = paidAmount <= 0 ? status : paidAmount >= documentDiscount.total ? "paid" : "partially_paid";
+    if (paidAmount > values.total) throw new AppAccessError("The invoice total cannot be less than payments already received.");
+    const paymentStatus = paidAmount >= values.total && (paidAmount || existing.rewardDiscount) ? "paid" : paidAmount > 0 ? "partially_paid" : status;
     await db.batch([
       db.update(invoices).set({ ...values, status: paymentStatus }).where(eq(invoices.id, id)),
       db.delete(invoiceItems).where(eq(invoiceItems.invoiceId, id)),
@@ -454,7 +464,7 @@ async function voidInvoice(data: RecordInput) {
     .where(eq(invoices.id, invoice.id));
 }
 
-async function saveExpense(data: RecordInput, memberId: string) {
+async function saveExpense(data: RecordInput, member: AppMember) {
   const db = getDb();
   const now = new Date().toISOString();
   const id = asId(data.id);
@@ -478,22 +488,22 @@ async function saveExpense(data: RecordInput, memberId: string) {
     updatedAt: now,
   };
   if (id) {
-    await ownExpense(id);
+    await ownExpense(id, member);
     await db.update(expenses).set(values).where(eq(expenses.id, id));
   } else {
     await db.insert(expenses).values({
       id: newId(),
       organizationId: ORGANIZATION_ID,
-      createdBy: memberId,
+      createdBy: member.id,
       ...values,
     });
   }
 }
 
-async function deleteExpense(data: RecordInput) {
+async function deleteExpense(data: RecordInput, member: AppMember) {
   const id = required(data.id, "Expense");
   const db = getDb();
-  await ownExpense(id);
+  await ownExpense(id, member);
   await db.delete(expenses).where(eq(expenses.id, id));
 }
 
@@ -538,7 +548,6 @@ async function saveOrganization(data: RecordInput) {
       tin: text(data.tin),
       email: text(data.email),
       phone: text(data.phone),
-      logoUrl: text(data.logoUrl, "/teknolikha-logo.svg"),
       invoicePrefix: text(data.invoicePrefix, "TKI-INV"),
       quotePrefix: text(data.quotePrefix, "TKI-QT"),
       paymentInstructions: text(data.paymentInstructions),
@@ -610,10 +619,27 @@ export async function POST(request: Request) {
     const identity = await currentIdentity();
     const member = await ensureMember(identity);
 
+    let savedId: string | undefined;
     switch (action) {
-      case "saveCustomer": await saveCustomer(data); break;
+      case "invoicePaymentHistory": {
+        const invoice = await ownInvoice(required(data.invoiceId, "Invoice"));
+        const rows = await getDb().select().from(payments).where(eq(payments.invoiceId, invoice.id))
+          .orderBy(desc(payments.paymentDate), desc(payments.createdAt));
+        return Response.json({ payments: rows });
+      }
+      case "redeemRewards": {
+        const points = Number(data.points);
+        const previous = Number(data.previousCredit);
+        if (!Number.isSafeInteger(points) || points < 100 || points > 21474836 || points % 100 || !Number.isSafeInteger(previous)) {
+          throw new AppAccessError("Enter points in blocks of 100.");
+        }
+        const result = await getDb().execute(sql`SELECT redeem_rewards(${required(data.invoiceId, "Invoice")}, ${ORGANIZATION_ID}, ${required(data.customerId, "Customer")}, ${points}::integer, ${previous}::integer) AS outcome`);
+        if (result.rows[0]?.outcome !== "ok") throw new AppAccessError(String(result.rows[0]?.outcome));
+        break;
+      }
+      case "saveCustomer": savedId = await saveCustomer(data); break;
       case "deleteCustomer": await deleteCustomer(data); break;
-      case "saveItem": await saveItem(data); break;
+      case "saveItem": savedId = await saveItem(data); break;
       case "deleteItem": await deleteItem(data); break;
       case "saveQuote": await saveQuote(data, member.id); break;
       case "deleteQuote": await deleteQuote(data); break;
@@ -625,8 +651,8 @@ export async function POST(request: Request) {
       case "changePassword":
         await changeOwnPassword(member.id, passwordValue(data.currentPassword), passwordValue(data.newPassword));
         break;
-      case "saveExpense": await saveExpense(data, member.id); break;
-      case "deleteExpense": await deleteExpense(data); break;
+      case "saveExpense": await saveExpense(data, member); break;
+      case "deleteExpense": await deleteExpense(data, member); break;
       case "saveExpenseCategory":
         if (asId(data.id)) await requireAdmin(member);
         await saveExpenseCategory(data);
@@ -637,7 +663,7 @@ export async function POST(request: Request) {
       default: throw new AppAccessError("That action is not available.");
     }
 
-    return Response.json({ snapshot: await getSnapshot(identity) });
+    return Response.json({ snapshot: await getSnapshot(identity), savedId });
   } catch (error) {
     return Response.json({ error: message(error) }, { status: error instanceof AppAccessError || error instanceof SetupError ? 400 : 500 });
   }
