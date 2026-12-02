@@ -287,7 +287,7 @@ export default function InvoiceApp({ initialData }: { initialData: AppSnapshot }
     ? data.invoices.find((entry) => entry.id === modal.invoiceId) : undefined;
 
   return (
-    <div className="min-h-screen bg-[#f6f8fa] text-slate-900">
+    <div className={`min-h-screen bg-[#f6f8fa] text-slate-900 ${["invoices", "items", "rewards", "expenses"].includes(view) ? "w-full min-w-0 overflow-x-clip" : ""}`}>
       {mobileOpen ? <button className="fixed inset-0 z-30 bg-slate-950/25 lg:hidden" aria-label="Close navigation" onClick={() => setMobileOpen(false)} /> : null}
       <aside className={`fixed inset-y-0 left-0 z-40 flex w-[272px] flex-col bg-neutral-950 px-4 py-5 text-neutral-200 transition-transform lg:translate-x-0 ${mobileOpen ? "translate-x-0" : "-translate-x-full"}`}>
         <div className="flex items-center gap-3 px-3">
@@ -457,7 +457,7 @@ function CustomersView({ customers, onAdd, onEdit, onDelete }: { customers: Cust
 
 function ItemsView({ items, onAdd, onEdit, onDelete }: { items: Item[]; onAdd: () => void; onEdit: (id: string) => void; onDelete: (id: string) => void }) {
   if (!items.length) return <EmptyState title="Add your first item" detail="Items and services make quotes and invoices much faster to prepare." action={<button onClick={onAdd} className={primaryButton}><Plus size={16} /> New item</button>} />;
-  return <ListTable label="Items" rows={items} columns={[
+  return <ListTable swipeable label="Items" rows={items} columns={[
     { label: "Item name", value: i => i.name, render: i => <button className="font-semibold text-blue-700 hover:underline" onClick={() => onEdit(i.id)}>{i.name}</button> },
     { label: "SKU", value: i => i.sku },
     { label: "Description", value: i => i.description },
@@ -530,8 +530,8 @@ function InvoicesView({ onDuplicate, onHistory, invoices, customers, onAdd, onEd
       <EmptyState title="No invoices yet" detail="Create your first invoice directly, or turn an approved quote into one." action={<button onClick={onAdd} className={primaryButton}><Plus size={16} /> New invoice</button>} />
     ) : !visibleInvoices.length ? (
       <EmptyState title={`No ${filter} invoices`} detail="Choose another status to see more invoices." action={<button onClick={() => setFilter("all")} className={secondaryButton}>Show all invoices</button>} />
-    ) : <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-      <table aria-label="Invoices" className="mobile-records w-full min-w-[880px] border-collapse text-left text-xs text-slate-700">
+    ) : <div role="region" aria-label="Scrollable invoice list" tabIndex={0} className="list-table-scroll relative w-full min-w-0 max-w-full overflow-x-auto overscroll-x-contain rounded-xl border border-slate-200 bg-white">
+      <table aria-label="Invoices" className="w-full min-w-[880px] border-collapse text-left text-xs text-slate-700">
         <thead className="border-b border-slate-200 bg-slate-50 text-[10px] text-slate-600">
           <tr>{invoiceColumns.map(([key, label]) => (
             <th key={key} scope="col" aria-sort={sort.key === key ? (sort.ascending ? "ascending" : "descending") : undefined}
@@ -586,7 +586,7 @@ function InvoicesView({ onDuplicate, onHistory, invoices, customers, onAdd, onEd
 
 function ExpensesView({ expenses, categories, onAdd, onEdit, onDelete }: { expenses: Expense[]; categories: Map<string, AppSnapshot["expenseCategories"][number]>; onAdd: () => void; onEdit: (id: string) => void; onDelete: (id: string) => void }) {
   if (!expenses.length) return <EmptyState title="No expenses recorded" detail="Record costs such as electricity, salaries, supplies, or any expense category you need." action={<button onClick={onAdd} className={primaryButton}><Plus size={16} /> New expense</button>} />;
-  return <ListTable label="Expenses" rows={expenses} newestFirst columns={[
+  return <ListTable swipeable label="Expenses" rows={expenses} newestFirst columns={[
     { label: "Date", value: e => e.expenseDate, render: e => displayDate(e.expenseDate) },
     { label: "Category", value: e => categories.get(e.categoryId)?.name || "—" },
     { label: "Payment method", value: e => e.paymentMethod },

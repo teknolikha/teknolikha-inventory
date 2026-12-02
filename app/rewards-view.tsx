@@ -30,7 +30,7 @@ export function RewardsView({ data, busy, error, onRedeem }: {
   const amount = Number(points);
   return <div className="space-y-5">
     {!members.length ? <p className="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-600">Activate Rewards in a customer’s profile to start earning points.</p> :
-      <ListTable label="Customer rewards" rows={members} columns={[
+      <ListTable swipeable label="Customer rewards" rows={members} columns={[
         { label: "Customer name", value: c => c.name },
         { label: "Status", value: c => c.rewardsActive ? "Active" : "Inactive" },
         { label: "Available points", value: balance, render: c => balance(c).toLocaleString(), numeric: true },

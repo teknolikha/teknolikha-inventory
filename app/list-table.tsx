@@ -10,11 +10,12 @@ type Column<T> = {
 
 const collator = new Intl.Collator("en-PH", { sensitivity: "base", numeric: true });
 
-export function ListTable<T extends { id: string }>({ label, rows, columns, newestFirst = false, actions }: {
+export function ListTable<T extends { id: string }>({ label, rows, columns, newestFirst = false, swipeable = false, actions }: {
   label: string;
   rows: T[];
   columns: Column<T>[];
   newestFirst?: boolean;
+  swipeable?: boolean;
   actions: (row: T) => ReactNode;
 }) {
   const [sort, setSort] = useState({ index: 0, ascending: !newestFirst });
@@ -24,8 +25,10 @@ export function ListTable<T extends { id: string }>({ label, rows, columns, newe
     const order = typeof a === "number" && typeof b === "number" ? a - b : collator.compare(String(a), String(b));
     return sort.ascending ? order : -order;
   });
-  return <div className="min-w-0 overflow-x-auto rounded-xl border border-slate-200 bg-white">
-    <table aria-label={label} className={`${label === "Expenses" || label === "Customer rewards" ? "mobile-records " : ""}w-full border-collapse text-left text-xs text-slate-700`}>
+  return <div role={swipeable ? "region" : undefined} aria-label={swipeable ? `Scrollable ${label} list` : undefined}
+    tabIndex={swipeable ? 0 : undefined}
+    className={`min-w-0 overflow-x-auto rounded-xl border border-slate-200 bg-white ${swipeable ? "list-table-scroll relative w-full max-w-full overscroll-x-contain" : ""}`}>
+    <table aria-label={label} className={`${swipeable ? "min-w-[720px] " : ""}w-full border-collapse text-left text-xs text-slate-700`}>
       <thead className="border-b border-slate-200 bg-slate-50 text-[10px] text-slate-600">
         <tr>{columns.map((col, index) => <th key={col.label} scope="col"
           aria-sort={index === sort.index ? (sort.ascending ? "ascending" : "descending") : undefined}
