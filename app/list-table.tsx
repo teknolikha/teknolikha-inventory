@@ -25,7 +25,7 @@ export function ListTable<T extends { id: string }>({ label, rows, columns, newe
     return sort.ascending ? order : -order;
   });
   return <div className="min-w-0 overflow-x-auto rounded-xl border border-slate-200 bg-white">
-    <table aria-label={label} className="w-full border-collapse text-left text-xs text-slate-700">
+    <table aria-label={label} className={`${label === "Expenses" || label === "Customer rewards" ? "mobile-records " : ""}w-full border-collapse text-left text-xs text-slate-700`}>
       <thead className="border-b border-slate-200 bg-slate-50 text-[10px] text-slate-600">
         <tr>{columns.map((col, index) => <th key={col.label} scope="col"
           aria-sort={index === sort.index ? (sort.ascending ? "ascending" : "descending") : undefined}
@@ -37,7 +37,7 @@ export function ListTable<T extends { id: string }>({ label, rows, columns, newe
         </th>)}<th scope="col"><span className="sr-only">Actions</span></th></tr>
       </thead>
       <tbody className="divide-y divide-slate-100">{sorted.map(row => <tr key={row.id} className="hover:bg-slate-50">
-        {columns.map(col => <td key={col.label} className={`px-3 py-3 ${col.numeric ? "whitespace-nowrap text-right tabular-nums" : ""}`}>
+        {columns.map(col => <td data-label={col.label} key={col.label} className={`px-3 py-3 ${col.numeric ? "whitespace-nowrap text-right tabular-nums" : ""}`}>
           {col.render ? col.render(row) : col.value(row)}
         </td>)}
         <td className="whitespace-nowrap px-2 text-right">{actions(row)}</td>

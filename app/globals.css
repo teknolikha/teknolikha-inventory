@@ -107,3 +107,58 @@ textarea {
   font-family: inherit;
   accent-color: var(--primary);
 }
+
+@media (max-width: 639px) {
+  .entry-dialog-body {
+    padding-bottom: max(1rem, env(safe-area-inset-bottom));
+  }
+  .entry-dialog :is(label, input, select, textarea, fieldset) {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .document-lines, .mobile-records,
+  .document-lines tbody, .mobile-records tbody {
+    display: block;
+    width: 100%;
+    min-width: 0;
+  }
+  .document-lines thead { display: none; }
+  .mobile-records thead, .mobile-records thead tr {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .mobile-records th { padding: 0 .45rem; }
+  .mobile-records th:last-child { display: none; }
+  .document-lines tbody tr, .mobile-records tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .65rem 1rem;
+    padding: .875rem;
+  }
+  .document-lines td, .mobile-records td {
+    display: block;
+    width: auto;
+    min-width: 0;
+    padding: 0;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .document-lines td[data-label]::before, .mobile-records td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: .2rem;
+    color: #64748b;
+    font-size: .7rem;
+    font-weight: 600;
+  }
+  .document-lines td:first-child { grid-column: 1 / -1; }
+  .document-lines td:last-child, .mobile-records td:last-child {
+    grid-column: 1 / -1;
+    justify-self: end;
+  }
+  .mobile-records td:last-child button, .document-lines button,
+  .document-lines select, .document-lines input {
+    min-height: 44px;
+  }
+}
