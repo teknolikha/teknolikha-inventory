@@ -11,6 +11,8 @@ import {
   ChevronRight,
   CircleDollarSign,
   ClipboardList,
+  ChartColumn,
+  History,
   Gift,
   FileText,
   LayoutDashboard,
@@ -29,12 +31,17 @@ import {
 import type { AppSnapshot } from "../lib/invoice-data";
 import { discountLabel, displayDate, documentTotals, type DiscountType } from "../lib/document-format";
 import { pieceUnit, unpackDescription } from "../lib/document-lines";
+import { isActiveOrder, orderSources, orderStages } from "../lib/orders";
+import { WALK_IN_ID, WALK_IN_NAME } from "../lib/walk-in";
 import { EntryPopup } from "./entry-popup";
 import { ListActions, ListTable } from "./list-table";
+import { LogsView, ReportsView } from "./activity-views";
 import { RewardsView } from "./rewards-view";
 import { loadDocumentLogo, showPrintablePdf } from "../lib/document-print";
 
 type View =
+  | "reports"
+  | "logs"
   | "dashboard"
   | "customers"
   | "rewards"
@@ -267,6 +274,7 @@ export default function InvoiceApp({ initialData }: { initialData: AppSnapshot }
     { value: "invoices", label: "Invoices", icon: ReceiptText },
     { value: "rewards", label: "Rewards", icon: Gift },
     { value: "expenses", label: "Expenses", icon: WalletCards },
+    ...(data.member.role === "admin" ? [{ value: "logs" as const, label: "Logs", icon: History }, { value: "reports" as const, label: "Reports", icon: ChartColumn }] : []),
     { value: "settings", label: "Settings", icon: Settings },
   ];
 
@@ -278,6 +286,8 @@ export default function InvoiceApp({ initialData }: { initialData: AppSnapshot }
     invoices: { eyebrow: "Accounts receivable", title: "Invoices", description: "Track every invoice and the payments received against it." },
     rewards: { eyebrow: "Customer loyalty", title: "Rewards", description: "Earn 1 point per ₱100 paid. Redeem 100 points for ₱100 off an invoice." },
     expenses: { eyebrow: "Money out", title: "Expenses", description: "Record operational costs and manage expense categories." },
+    logs: { eyebrow: "Activity", title: "Logs", description: "Review transactions recorded by your team." },
+    reports: { eyebrow: "Business overview", title: "Reports", description: "Compare item sales, expenses and customer purchases." },
     settings: { eyebrow: "Workspace", title: "Settings", description: "View your organization profile and manage your account." },
   };
   const activeTitle = pageTitle[view];
@@ -289,7 +299,7 @@ export default function InvoiceApp({ initialData }: { initialData: AppSnapshot }
   return (
     <div className={`min-h-screen bg-[#f6f8fa] text-slate-900 ${["invoices", "items", "rewards", "expenses"].includes(view) ? "w-full min-w-0 overflow-x-clip" : ""}`}>
       {mobileOpen ? <button className="fixed inset-0 z-30 bg-slate-950/25 lg:hidden" aria-label="Close navigation" onClick={() => setMobileOpen(false)} /> : null}
-      <aside className={`fixed inset-y-0 left-0 z-40 flex w-[272px] flex-col bg-neutral-950 px-4 py-5 text-neutral-200 transition-transform lg:translate-x-0 ${mobileOpen ? "translate-x-0" : "-translate-x-full"}`}>
+      <aside className={`fixed inset-y-0 left-0 z-40 overflow-y-auto flex w-[272px] flex-col bg-neutral-950 px-4 py-5 text-neutral-200 transition-transform lg:translate-x-0 ${mobileOpen ? "translate-x-0" : "-translate-x-full"}`}>
         <div className="flex items-center gap-3 px-3">
           <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-white shadow-lg shadow-black/10">
             <img src="/teknolikha-logo.svg" alt="Teknolikha" className="h-7 w-8 object-contain" />
@@ -336,12 +346,16 @@ export default function InvoiceApp({ initialData }: { initialData: AppSnapshot }
           {error ? <div className="mb-5 flex items-start justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-800"><span>{error}</span><button onClick={() => setError(null)} aria-label="Dismiss"><X size={16} /></button></div> : null}
           {view !== "dashboard" ? <div className="mb-7"><p className="text-xs font-bold uppercase tracking-[0.13em] text-neutral-600">{activeTitle.eyebrow}</p><h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">{activeTitle.title}</h1><p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">{activeTitle.description}</p></div> : null}
           {view === "dashboard" ? <Dashboard data={data} period={period} setPeriod={setPeriod} setView={chooseView} /> : null}
-          {view === "customers" ? <CustomersView customers={data.customers} onAdd={() => setModal({ kind: "customer" })} onEdit={(id) => setModal({ kind: "customer", id })} onDelete={(id) => mutate("deleteCustomer", { id }, "Customer deleted")} /> : null}
+          {view === "customers" ? <CustomersView customers={data.customers.filter(customer => customer.id !== WALK_IN_ID)} onAdd={() => setModal({ kind: "customer" })} onEdit={(id) => setModal({ kind: "customer", id })} onDelete={(id) => mutate("deleteCustomer", { id }, "Customer deleted")} /> : null}
           {view === "items" ? <ItemsView items={data.items} onAdd={() => setModal({ kind: "item" })} onEdit={(id) => setModal({ kind: "item", id })} onDelete={(id) => mutate("deleteItem", { id }, "Item deleted")} /> : null}
           {view === "quotes" ? <QuotesView quotes={data.quotes} customers={customerById} onAdd={() => setModal({ kind: "quote" })} onEdit={(id) => setModal({ kind: "quote", id })} onDelete={(id) => mutate("deleteQuote", { id }, "Quote deleted")} onApprove={(id) => mutate("saveQuote", quotePayload(data, id, "approved"), "Quote approved")} onConvert={(id) => mutate("convertQuote", { id }, "Quote converted into a draft invoice")} onPrint={(id) => { const q = data.quotes.find((entry) => entry.id === id); if (q) void outputDocument(q, "print"); }} onDownload={(id) => { const q = data.quotes.find((entry) => entry.id === id); if (q) void outputDocument(q, "download"); }} /> : null}
-          {view === "invoices" ? <InvoicesView onDuplicate={(copyId) => setModal({ kind: "invoice", copyId })} onHistory={openHistory} invoices={data.invoices} customers={customerById} onAdd={() => setModal({ kind: "invoice" })} onEdit={(id) => setModal({ kind: "invoice", id })} onDelete={(id) => mutate("deleteInvoice", { id }, "Draft invoice deleted")} onVoid={(id) => mutate("voidInvoice", { id }, "Invoice voided")} onPayment={(id) => setModal({ kind: "payment", invoiceId: id })} onPrint={(id) => { const invoice = data.invoices.find((entry) => entry.id === id); if (invoice) void outputDocument(invoice, "print"); }} onDownload={(id) => { const invoice = data.invoices.find((entry) => entry.id === id); if (invoice) void outputDocument(invoice, "download"); }} /> : null}
+          {view === "invoices" ? <InvoicesView archived={data.archivedYears} admin={data.member.role === "admin"} busy={busy}
+            onArchive={(year, close) => mutate(close ? "archiveYear" : "reopenYear", { year }, close ? "Invoice year archived" : "Invoice year reopened")}
+            onStage={(invoice, stage) => mutate("updateOrderProgress", { id: invoice.id, previous: invoice.orderProgress, stage }, "Order progress updated")} onMarkSent={(id) => mutate("markInvoiceSent", { id }, "Invoice marked as sent")} onDuplicate={(copyId) => setModal({ kind: "invoice", copyId })} onHistory={openHistory} invoices={data.invoices} customers={customerById} onAdd={() => setModal({ kind: "invoice" })} onEdit={(id) => setModal({ kind: "invoice", id })} onDelete={(id) => mutate("deleteInvoice", { id }, "Draft invoice deleted")} onVoid={(id) => mutate("voidInvoice", { id }, "Invoice voided")} onPayment={(id) => setModal({ kind: "payment", invoiceId: id })} onPrint={(id) => { const invoice = data.invoices.find((entry) => entry.id === id); if (invoice) void outputDocument(invoice, "print"); }} onDownload={(id) => { const invoice = data.invoices.find((entry) => entry.id === id); if (invoice) void outputDocument(invoice, "download"); }} /> : null}
           {view === "rewards" && <RewardsView error={error} data={data} busy={busy} onRedeem={(payload) => mutate("redeemRewards", payload, "Rewards applied to invoice")} />}
           {view === "expenses" ? <ExpensesView expenses={data.expenses} categories={categoryById} onAdd={() => setModal({ kind: "expense" })} onEdit={(id) => setModal({ kind: "expense", id })} onDelete={(id) => mutate("deleteExpense", { id }, "Expense deleted")} /> : null}
+          {view === "logs" && data.member.role === "admin" && <LogsView />}
+          {view === "reports" && data.member.role === "admin" && <ReportsView data={data} />}
           {view === "settings" ? <SettingsView passwordError={error} data={data} busy={busy} onChangePassword={(payload) => mutate("changePassword", payload, "Password changed")} onSaveOrganization={(payload) => mutate("saveOrganization", payload, "Organization profile updated")} onSaveCategory={(payload) => mutate("saveExpenseCategory", payload, "Expense category saved")} onDeleteCategory={(id) => mutate("deleteExpenseCategory", { id }, "Expense category deleted")} onUser={() => setModal({ kind: "user" })} onUpdateUser={(id) => setModal({ kind: "user", id })} /> : null}
         </div>
       </main>
@@ -352,7 +366,7 @@ export default function InvoiceApp({ initialData }: { initialData: AppSnapshot }
       {modal?.kind === "invoice" && (
         <Modal title={template ? `Duplicate ${template.number} as draft` : modal.id ? "Edit invoice" : "New invoice"} onClose={() => setModal(null)}>
           <DocumentForm createEntry={createEntry} error={error} key={modal.id || modal.copyId || "new"} kind="invoice" data={data}
-            document={template ? { ...template, id: "", number: "", status: "draft", paidAmount: 0, rewardDiscount: 0, quoteId: null, invoiceDate: today(), dueDate: dueInThirtyDays() }
+            document={template ? { ...template, id: "", number: "", status: "draft", paidAmount: 0, rewardDiscount: 0, pickupDate: "", orderProgress: "Queued", quoteId: null, invoiceDate: today(), dueDate: dueInThirtyDays() }
               : data.invoices.find((entry) => entry.id === modal.id)}
             sourceLines={invoiceItemsByInvoice.get(modal.id || modal.copyId || "") || []} busy={busy}
             onSave={(payload) => mutate("saveInvoice", payload, modal.id ? "Invoice updated" : "Invoice created")} />
@@ -392,7 +406,7 @@ function Dashboard({ data, period, setPeriod, setView }: { data: AppSnapshot; pe
   const receipts = data.payments.filter((payment) => included(payment.paymentDate)).reduce((sum, payment) => sum + payment.amount, 0);
   const expenses = data.expenses.filter((expense) => included(expense.expenseDate)).reduce((sum, expense) => sum + expense.amount, 0);
   const cards = [
-    { label: "Sales", value: sales, note: "Issued invoices", amountColor: "text-slate-900", color: "text-neutral-700 bg-neutral-50", icon: CircleDollarSign },
+    { label: isAdmin ? "Sales" : "Cash on hand", value: isAdmin ? sales : receipts - expenses, note: isAdmin ? "Issued invoices" : "Your receipts minus expenses", amountColor: "text-slate-900", color: "text-neutral-700 bg-neutral-50", icon: CircleDollarSign },
     { label: "Receipts", value: receipts, note: "Payments received", amountColor: "text-sky-700", color: "text-sky-700 bg-sky-50", icon: ReceiptText },
     { label: "Expenses", value: expenses, note: "Money out", amountColor: "text-rose-700", color: "text-rose-700 bg-rose-50", icon: WalletCards },
   ];
@@ -417,7 +431,7 @@ function Dashboard({ data, period, setPeriod, setView }: { data: AppSnapshot; pe
       <div><p className="text-xs font-bold uppercase tracking-[0.13em] text-neutral-600">{isAdmin ? "Business overview" : "Your cash flow"}</p><h1 className="mt-1 text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">Good day, {data.member.name.split(" ")[0]}.</h1><p className="mt-2 text-sm text-slate-500">{isAdmin ? "Here is how money is moving through Teknolikha." : "Payments you collected and expenses you recorded."}</p></div>
       <div className="inline-flex self-start rounded-xl bg-white p-1 shadow-sm ring-1 ring-slate-200 xl:self-auto">{(["daily", "weekly", "monthly", "yearly"] as Period[]).map((option) => <button key={option} onClick={() => setPeriod(option)} className={`rounded-lg px-3 py-2 text-xs font-bold capitalize transition ${period === option ? "bg-neutral-600 text-white shadow-sm" : "text-slate-500 hover:text-slate-800"}`}>{option}</button>)}</div>
     </section>
-    <section className={`grid gap-4 ${isAdmin ? "md:grid-cols-3" : "md:grid-cols-2"}`}>{cards.filter(card => isAdmin || card.label !== "Sales").map((card) => { const Icon = card.icon; return <article key={card.label} className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200/70"><div className="flex items-start justify-between"><div><p className="text-sm font-semibold text-slate-500">{card.label}</p><p className={`mt-3 text-2xl font-bold tracking-tight ${card.amountColor}`}>{shortMoney(card.value)}</p><p className="mt-2 text-xs text-slate-400">{card.note} · {period}</p></div><div className={`rounded-xl p-2.5 ${card.color}`}><Icon size={20} /></div></div></article>; })}</section>
+    <section className="grid gap-4 md:grid-cols-3">{cards.map((card) => { const Icon = card.icon; return <article key={card.label} className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200/70"><div className="flex items-start justify-between"><div><p className="text-sm font-semibold text-slate-500">{card.label}</p><p className={`mt-3 text-2xl font-bold tracking-tight ${card.amountColor}`}>{card.label === "Cash on hand" ? money(card.value) : shortMoney(card.value)}</p><p className="mt-2 text-xs text-slate-400">{card.note} · {period}</p></div><div className={`rounded-xl p-2.5 ${card.color}`}><Icon size={20} /></div></div></article>; })}</section>
     <section className={`mt-5 grid gap-5 ${isAdmin ? "xl:grid-cols-[minmax(0,1fr)_310px]" : ""}`}>
       <article className="min-w-0 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200/70 sm:p-6"><div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="font-bold text-slate-900">Monthly cash flow</h2><p className="mt-1 text-sm text-slate-500">{isAdmin ? "Sales, receipts, and expenses" : "Your receipts and expenses"} for {year}.</p></div><div className="flex gap-3 text-[11px] font-semibold text-slate-500">{isAdmin && <span className="flex items-center gap-1.5"><i className="h-2 w-2 rounded-sm bg-emerald-600" />Sales</span>}<span className="flex items-center gap-1.5"><i className="h-2 w-2 rounded-sm bg-sky-500" />Receipts</span><span className="flex items-center gap-1.5"><i className="h-2 w-2 rounded-sm bg-rose-400" />Expenses</span></div></div>
         <div className="mt-7 overflow-x-auto">
@@ -495,18 +509,33 @@ function QuotesView({ quotes, customers, onAdd, onEdit, onDelete, onApprove, onC
 
 const invoiceColumns = [
   ["invoiceDate", "Date"], ["number", "Invoice #"], ["customer", "Customer name"],
-  ["status", "Status"], ["dueDate", "Due date"], ["total", "Invoice amount"], ["balance", "Balance"],
+  ["status", "Status"], ["orderProgress", "Order progress"], ["pickupDate", "Pickup date"], ["orderSource", "Order source"], ["dueDate", "Due date"], ["total", "Invoice amount"], ["balance", "Balance"],
 ] as const;
 type InvoiceColumn = typeof invoiceColumns[number][0];
 const invoiceCollator = new Intl.Collator("en-PH", { sensitivity: "base", numeric: true });
 
-function InvoicesView({ onDuplicate, onHistory, invoices, customers, onAdd, onEdit, onDelete, onVoid, onPayment, onPrint, onDownload }: { onDuplicate: (id: string) => void; onHistory: (id: string) => void; invoices: Invoice[]; customers: Map<string, Customer>; onAdd: () => void; onEdit: (id: string) => void; onDelete: (id: string) => void; onVoid: (id: string) => void; onPayment: (id: string) => void; onPrint: (id: string) => void; onDownload: (id: string) => void }) {
+function InvoicesView({ archived, admin, busy, onArchive, onStage, onMarkSent, onDuplicate, onHistory, invoices, customers, onAdd, onEdit, onDelete, onVoid, onPayment, onPrint, onDownload }: {
+  archived: number[]; admin: boolean; busy: boolean;
+  onStage: (invoice: Invoice, stage: string) => void;
+  onArchive: (year: number, close: boolean) => void;
+  onMarkSent: (id: string) => void; onDuplicate: (id: string) => void; onHistory: (id: string) => void; invoices: Invoice[]; customers: Map<string, Customer>; onAdd: () => void; onEdit: (id: string) => void; onDelete: (id: string) => void; onVoid: (id: string) => void; onPayment: (id: string) => void; onPrint: (id: string) => void; onDownload: (id: string) => void }) {
   const [filter, setFilter] = useState("all");
   const [sort, setSort] = useState<{ key: InvoiceColumn; ascending: boolean }>({ key: "invoiceDate", ascending: false });
-  const filtered = filter === "all" ? invoices : invoices.filter((invoice) => invoice.status === filter);
+  const [search, setSearch] = useState("");
+  const [scope, setScope] = useState("active");
+  const [stage, setStage] = useState("");
+  const years = [...new Set([...archived, ...invoices.map(i => Number(i.invoiceDate.slice(0, 4)))])].sort((a,b) => b-a);
+  const selectedYear = Number(scope);
+  const isArchived = archived.includes(selectedYear);
+  const term = search.trim().toLocaleLowerCase();
 
   const nameOf = (invoice: Invoice) => customers.get(invoice.customerId)?.name || "Deleted customer";
   const balanceOf = (invoice: Invoice) => Math.max(0, invoice.total - invoice.paidAmount);
+  const filtered = invoices.filter(invoice =>
+    (scope === "all" || (scope === "active" ? isActiveOrder(invoice, archived) : invoice.invoiceDate.slice(0, 4) === scope)) &&
+    (!stage || (invoice.status !== "void" && stage === invoice.orderProgress)) &&
+    (filter === "all" || invoice.status === filter) &&
+    (!term || nameOf(invoice).toLocaleLowerCase().includes(term) || invoice.number.toLocaleLowerCase().includes(term)));
   function sortValue(invoice: Invoice) {
     if (sort.key === "customer") return nameOf(invoice);
     if (sort.key === "balance") return balanceOf(invoice);
@@ -518,6 +547,18 @@ function InvoicesView({ onDuplicate, onHistory, invoices, customers, onAdd, onEd
     return sort.ascending ? comparison : -comparison;
   });
   return <div className="min-w-0 space-y-3">
+    <div className="flex flex-wrap items-end gap-2">
+    <label className="min-w-0 flex-1 text-xs font-semibold">Search invoices<input type="search" placeholder="Customer name or invoice number" className={inputClass} value={search} onChange={e => setSearch(e.target.value)} /></label>
+    <label className="text-xs font-semibold">Invoice year<select className={inputClass} value={scope} onChange={e => setScope(e.target.value)}>
+      <option value="active">Active invoices</option><option value="all">All years</option>
+      {years.map(year => <option key={year} value={year}>{year}{archived.includes(year) ? " · Archived" : ""}</option>)}
+    </select></label>
+    {admin && selectedYear > 0 && <button disabled={busy} className={secondaryButton} onClick={() => {
+      if (window.confirm(isArchived ? `Reopen ${selectedYear} in the active invoice list?` : `Archive ${selectedYear}? Unpaid invoices and unfinished orders stay active. All records are kept.`)) onArchive(selectedYear, !isArchived);
+    }}>{isArchived ? "Reopen year" : "Archive year"}</button>}
+    <label className="text-xs font-semibold">Order progress<select className={inputClass} value={stage} onChange={e => setStage(e.target.value)}>
+      <option value="">All stages</option>{["Untracked", ...orderStages].map(value => <option key={value}>{value}</option>)}
+    </select></label>
     <select aria-label="Filter invoices by status" value={filter}
       className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-800 focus-visible:outline-2"
       onChange={(event) => setFilter(event.target.value)}>
@@ -526,12 +567,13 @@ function InvoicesView({ onDuplicate, onHistory, invoices, customers, onAdd, onEd
       <option value="sent">Sent</option>
       <option value="overdue">Overdue</option>
     </select>
+    </div>
     {!invoices.length ? (
       <EmptyState title="No invoices yet" detail="Create your first invoice directly, or turn an approved quote into one." action={<button onClick={onAdd} className={primaryButton}><Plus size={16} /> New invoice</button>} />
     ) : !visibleInvoices.length ? (
-      <EmptyState title={`No ${filter} invoices`} detail="Choose another status to see more invoices." action={<button onClick={() => setFilter("all")} className={secondaryButton}>Show all invoices</button>} />
+      <EmptyState title="No matching invoices" detail="Try another name, invoice number, year or status." action={<button onClick={() => { setSearch(""); setStage(""); setScope("all"); setFilter("all"); }} className={secondaryButton}>Show all invoices</button>} />
     ) : <div role="region" aria-label="Scrollable invoice list" tabIndex={0} className="list-table-scroll relative w-full min-w-0 max-w-full overflow-x-auto overscroll-x-contain rounded-xl border border-slate-200 bg-white">
-      <table aria-label="Invoices" className="w-full min-w-[880px] border-collapse text-left text-xs text-slate-700">
+      <table aria-label="Invoices" className="w-full min-w-[1120px] border-collapse text-left text-xs text-slate-700">
         <thead className="border-b border-slate-200 bg-slate-50 text-[10px] text-slate-600">
           <tr>{invoiceColumns.map(([key, label]) => (
             <th key={key} scope="col" aria-sort={sort.key === key ? (sort.ascending ? "ascending" : "descending") : undefined}
@@ -552,6 +594,14 @@ function InvoicesView({ onDuplicate, onHistory, invoices, customers, onAdd, onEd
         <td data-label="Invoice #" className="whitespace-nowrap px-3 font-semibold"><button className="text-blue-700 hover:underline" title={invoice.subject || invoice.number} onClick={() => invoice.status === "void" ? onHistory(invoice.id) : onEdit(invoice.id)}>{invoice.number}</button></td>
         <td data-label="Customer name" className="px-3 font-medium text-slate-900">{nameOf(invoice)}</td>
         <td data-label="Status" className="whitespace-nowrap px-3"><StatusPill status={invoice.status} tone={invoiceColors[invoice.status]?.badge} /></td>
+        <td className="whitespace-nowrap px-3">
+          <select aria-label={`Order progress for ${invoice.number}`} value={invoice.orderProgress} disabled={busy || invoice.status === "void"}
+            className="min-h-9 rounded border border-slate-200 bg-white px-1" onChange={e => onStage(invoice, e.target.value)}>
+            {invoice.orderProgress === "Untracked" && <option>Untracked</option>}{orderStages.map(value => <option key={value}>{value}</option>)}
+          </select>
+        </td>
+        <td className="whitespace-nowrap px-3">{invoice.pickupDate ? displayDate(invoice.pickupDate) : "—"}</td>
+        <td className="whitespace-nowrap px-3">{invoice.orderSource}</td>
         <td data-label="Due date" className="whitespace-nowrap px-3">{displayDate(invoice.dueDate)}</td>
         <td data-label="Invoice amount" className="whitespace-nowrap px-3 text-right tabular-nums">{money(invoice.total)}</td>
         <td data-label="Balance" className="whitespace-nowrap px-3 text-right font-semibold tabular-nums">{money(balanceOf(invoice))}</td>
@@ -562,6 +612,7 @@ function InvoicesView({ onDuplicate, onHistory, invoices, customers, onAdd, onEd
           </DropdownMenu.Trigger>
           <DropdownMenu.Portal>
             <DropdownMenu.Content align="end" sideOffset={4} collisionPadding={8} className="z-50 max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-44 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1 text-slate-800 shadow-lg">
+              {invoice.status === "draft" && <DropdownMenu.Item className={menuItem} onSelect={() => onMarkSent(invoice.id)}>Mark as sent</DropdownMenu.Item>}
               {canPay && <DropdownMenu.Item className={menuItem} onSelect={() => onPayment(invoice.id)}>Add payment</DropdownMenu.Item>}
               <DropdownMenu.Item className={menuItem} onSelect={() => onHistory(invoice.id)}>Payment history</DropdownMenu.Item>
               <DropdownMenu.Separator className="my-1 h-px bg-slate-200" />
@@ -673,13 +724,15 @@ function DocumentForm({ createEntry, error, kind, document, data, sourceLines, b
   const initialDiscountValue = (document?.discountValue ?? 0) / 100;
   const [form, setForm] = useState({
     id: document?.id || "",
-    customerId: document?.customerId || data.customers[0]?.id || "",
+    customerId: document?.customerId || (isQuote ? data.customers.find(customer => customer.isActive && customer.id !== WALK_IN_ID)?.id || "" : WALK_IN_ID),
     quoteDate: isQuote ? quote?.quoteDate || today() : "",
     invoiceDate: !isQuote ? invoice?.invoiceDate || today() : "",
     dueDate: !isQuote ? invoice?.dueDate || dueInThirtyDays() : "",
     subject: document?.subject || "",
     terms: document?.terms ?? "Thank you for your business.",
     status: document?.status || "draft",
+    orderSource: invoice?.orderSource || "Unspecified",
+    pickupDate: invoice?.pickupDate || "",
     quoteId: !isQuote ? invoice?.quoteId || "" : "",
     discountType: initialDiscountType,
     discountValue: initialDiscountValue,
@@ -726,8 +779,12 @@ function DocumentForm({ createEntry, error, kind, document, data, sourceLines, b
   }
 
   return <><form onSubmit={(event) => { event.preventDefault(); onSave({ ...form, lines, ...(creatingInvoice ? { creationId, downPayment: deposit } : {}) }); }} className="space-y-5">
-    <div className="grid gap-4 sm:grid-cols-2"><Field label="Customer"><select required className={inputClass} value={form.customerId} onChange={(event) => event.target.value === "__new" ? openEntry("customer") : setForm({ ...form, customerId: event.target.value })}><option value="__new">+ New customer</option><option value="">Select customer</option>{data.customers.filter((entry) => entry.isActive || entry.id === form.customerId).map((customer) => <option key={customer.id} value={customer.id}>{customer.name}</option>)}</select></Field><Field label={isQuote ? "Quote date" : "Invoice date"}><input required type="date" className={inputClass} value={isQuote ? form.quoteDate : form.invoiceDate} onChange={(event) => setForm({ ...form, [isQuote ? "quoteDate" : "invoiceDate"]: event.target.value })} /></Field></div>
+    <div className="grid gap-4 sm:grid-cols-2"><Field label="Customer"><select required className={inputClass} value={form.customerId} onChange={(event) => event.target.value === "__new" ? openEntry("customer") : setForm({ ...form, customerId: event.target.value })}><option value="__new">+ New customer</option>{isQuote ? <option value="">Select customer</option> : <option value={WALK_IN_ID}>{WALK_IN_NAME}</option>}{data.customers.filter((entry) => entry.id !== WALK_IN_ID && (entry.isActive || entry.id === form.customerId)).map((customer) => <option key={customer.id} value={customer.id}>{customer.name}</option>)}</select></Field><Field label={isQuote ? "Quote date" : "Invoice date"}><input required type="date" className={inputClass} value={isQuote ? form.quoteDate : form.invoiceDate} onChange={(event) => setForm({ ...form, [isQuote ? "quoteDate" : "invoiceDate"]: event.target.value })} /></Field></div>
     {!isQuote ? <div className="grid gap-4 sm:grid-cols-2"><Field label="Due date"><input required type="date" className={inputClass} value={form.dueDate} onChange={(event) => setForm({ ...form, dueDate: event.target.value })} /></Field><Field label="Status"><select className={inputClass} value={form.status} onChange={(event) => setForm({ ...form, status: event.target.value })}><option value="draft">Draft</option><option value="sent">Sent</option><option value="overdue">Overdue</option></select></Field></div> : <Field label="Quote status"><select className={inputClass} value={form.status} onChange={(event) => setForm({ ...form, status: event.target.value })}><option value="draft">Draft</option><option value="sent">Sent</option><option value="approved">Approved</option><option value="declined">Declined</option></select></Field>}
+    {!isQuote && <div className="grid gap-4 sm:grid-cols-2">
+      <Field label="Order source"><select className={inputClass} value={form.orderSource} onChange={e => setForm({ ...form, orderSource: e.target.value })}>{orderSources.map(source => <option key={source}>{source}</option>)}</select></Field>
+      <Field label="Scheduled pickup" optional><input className={inputClass} type="date" value={form.pickupDate} onChange={e => setForm({ ...form, pickupDate: e.target.value })} /></Field>
+    </div>}
     <Field label="Subject" optional><input className={inputClass} value={form.subject} onChange={(event) => setForm({ ...form, subject: event.target.value })} placeholder="Project or service description" /></Field>
     <section><div className="mb-3 flex items-center justify-between"><div><p className={labelClass}>Line items</p><p className="mt-1 text-xs text-slate-400">Choose an item or type a custom description.</p></div><button type="button" onClick={() => setLines([...lines, { itemId: "", itemName: "", description: "", quantity: 1, unit: "pc", unitPrice: 0 }])} className={secondaryButton}><Plus size={15} /> Add line</button></div><div className="overflow-x-auto rounded-xl border border-slate-200"><table className="document-lines min-w-[720px] w-full text-left"><thead className="bg-slate-50"><tr>{["Item / description", "Qty", "Unit", "Rate", "Amount", ""].map((heading) => <th key={heading} className="px-3 py-2.5 text-[10px] font-bold uppercase tracking-[0.08em] text-slate-400">{heading}</th>)}</tr></thead><tbody className="divide-y divide-slate-100">{lines.map((line, index) => <tr key={index}><td data-label="Item" className="min-w-[220px] p-2"><select aria-label="Line item" className="mb-1.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs outline-none focus:border-neutral-500" value={line.itemId} onChange={(event) => selectItem(index, event.target.value)}><option value="__new">+ New item</option><option value="">Custom line</option>{line.itemId && !data.items.some((item) => item.id === line.itemId) && <option value={line.itemId}>{line.itemName}</option>}{data.items.filter((item) => item.isActive || item.id === line.itemId).map((item) => <option key={item.id} value={item.id}>{item.id === line.itemId ? line.itemName : item.name}</option>)}</select><textarea rows={2} required={!line.itemId} aria-label="Line description" className="w-full resize-y rounded-lg border border-neutral-200 px-2 py-1.5 text-xs leading-4 outline-none focus:border-neutral-500" value={line.description} onChange={(event) => updateLine(index, { description: event.target.value })} placeholder={line.itemId ? "Additional description (optional)" : "Description"} /></td><td data-label="Quantity" className="w-20 p-2"><input aria-label="Quantity" required min="0.01" step="0.01" type="number" className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-sm outline-none focus:border-neutral-500" value={line.quantity} onChange={(event) => { const quantity = Number(event.target.value); updateLine(index, { quantity, unit: pieceUnit(line.unit, quantity) }); }} /></td><td data-label="Unit" className="w-24 p-2"><input aria-label="Unit" required className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-sm outline-none focus:border-neutral-500" value={line.unit} onChange={(event) => updateLine(index, { unit: event.target.value })} /></td><td data-label="Rate" className="w-28 p-2"><input aria-label="Rate" required min="0" step="0.01" type="number" className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-right text-sm outline-none focus:border-neutral-500" value={line.unitPrice} onChange={(event) => updateLine(index, { unitPrice: Number(event.target.value) })} /></td><td data-label="Amount" className="w-28 p-2 text-right text-sm font-bold text-slate-700">{money(Math.round(line.quantity * line.unitPrice * 100))}</td><td className="w-10 p-2"><button type="button" disabled={lines.length === 1} onClick={() => setLines(lines.filter((_, current) => current !== index))} className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-30" aria-label="Remove line"><Trash2 size={15} /></button></td></tr>)}</tbody></table></div></section>
     <section className="rounded-2xl border border-slate-200 bg-slate-50 p-4"><div className="grid gap-4 sm:grid-cols-2"><Field label="Discount"><select className={inputClass} value={form.discountType} onChange={(event) => setForm({ ...form, discountType: event.target.value as DiscountType, discountValue: 0 })}><option value="none">No discount</option><option value="percent">Percentage (%)</option><option value="amount">Exact amount (PHP)</option></select></Field>{form.discountType !== "none" ? <Field label={form.discountType === "percent" ? "Discount percentage" : "Discount amount (PHP)"}><input min="0" max={form.discountType === "percent" ? 100 : undefined} step="0.01" type="number" className={inputClass} value={form.discountValue} onChange={(event) => setForm({ ...form, discountValue: Number(event.target.value) })} /></Field> : <div />}</div><div className="mt-4 ml-auto max-w-xs space-y-2 rounded-xl bg-white p-3 text-sm shadow-sm ring-1 ring-slate-200"><div className="flex justify-between text-slate-600"><span>Subtotal</span><strong>{money(subtotal)}</strong></div>{totals.discountAmount ? <div className="flex justify-between text-slate-600"><span>{discountLabel(form.discountType, storedDiscountValue)}</span><strong>-{money(totals.discountAmount)}</strong></div> : null}<div className="flex justify-between border-t border-slate-200 pt-2 text-base font-bold text-neutral-800">{rewardDiscount > 0 && <span>Rewards redeemed · −{money(rewardDiscount)}</span>}<span>Total</span><span>{money(totals.total)}</span></div></div></section>
@@ -741,7 +798,7 @@ function DocumentForm({ createEntry, error, kind, document, data, sourceLines, b
       <p className="text-sm font-semibold">Balance due · {money(Math.max(0, totals.total - Math.round(Number(deposit.amount) * 100)))}</p>
     </section>}
     <Field label="Terms & conditions" optional><textarea className={inputClass} rows={3} value={form.terms} onChange={(event) => setForm({ ...form, terms: event.target.value })} /></Field>
-    <div className="flex justify-end border-t border-slate-100 pt-5"><button disabled={busy || !data.customers.length} className={primaryButton}>{busy ? "Saving…" : document?.id ? `Save ${kind}` : `Create ${kind}`}</button></div>
+    <div className="flex justify-end border-t border-slate-100 pt-5"><button disabled={busy || !form.customerId} className={primaryButton}>{busy ? "Saving…" : document?.id ? `Save ${kind}` : `Create ${kind}`}</button></div>
   </form>
     {entry !== null && <EntryPopup title={entry === "customer" ? "New customer" : "New item"} busy={busy} onClose={() => setEntry(null)}>
       {showError && error && <p role="alert" className="mb-3 text-sm text-red-700">{error}</p>}

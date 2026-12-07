@@ -4,6 +4,7 @@ import {
   index,
   integer,
   pgTable,
+  primaryKey,
   real,
   text,
   timestamp,
@@ -146,6 +147,9 @@ export const invoices = pgTable(
     number: text("number").notNull(),
     customerId: text("customer_id").notNull(),
     quoteId: text("quote_id"),
+    orderProgress: text("order_progress").notNull().default("Untracked"),
+    orderSource: text("order_source").notNull().default("Unspecified"),
+    pickupDate: text("pickup_date").notNull().default(""),
     invoiceDate: text("invoice_date").notNull(),
     dueDate: text("due_date").notNull(),
     subject: text("subject").notNull().default(""),
@@ -243,3 +247,19 @@ export const expenses = pgTable(
     index("expenses_date_idx").on(table.expenseDate),
   ],
 );
+
+export const activityLogs = pgTable("activity_logs", {
+  id: text("id").primaryKey(),
+  organizationId: text("organization_id").notNull(),
+  actorId: text("actor_id").notNull(),
+  actorName: text("actor_name").notNull(),
+  action: text("action").notNull(),
+  reference: text("reference").notNull(),
+  amount: integer("amount"),
+  createdAt,
+}, table => [index("activity_logs_org_date").on(table.organizationId, table.createdAt, table.id)]);
+
+export const archivedYears = pgTable("archived_years", {
+  organizationId: text("organization_id").notNull(),
+  year: integer("year").notNull(),
+}, t => [primaryKey({ columns: [t.organizationId, t.year] })]);

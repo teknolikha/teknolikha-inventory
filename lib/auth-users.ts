@@ -82,7 +82,7 @@ export async function changeOwnPassword(userId: string, current: string, replace
   const passwordHash = await hashPassword(replacement);
   const changed = await db.update(users).set({ passwordHash, updatedAt: new Date().toISOString() })
     .where(and(eq(users.id, userId), eq(users.status, "active"), eq(users.passwordHash, account.hash)))
-    .returning({ id: users.id });
+    .returning();
   if (!changed.length) throw new SetupError("Your account changed. Sign in again and retry.");
 }
 

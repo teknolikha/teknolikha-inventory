@@ -14,7 +14,8 @@ export function buildDocumentPdf(
   lines: { itemName: string; description: string; quantity: number; unit: string; unitPrice: number; amount: number }[],
   logo?: string,
 ) {
-  const pdf = new jsPDF({ unit: "mm", format: "a4" });
+  const isInvoice = type === "Invoice";
+  const pdf = new jsPDF({ unit: "mm", format: isInvoice ? "a5" : "a4" });
   const pageWidth = pdf.internal.pageSize.getWidth();
   const totals = documentTotals(document.subtotal, document.discountType, document.discountValue);
   const customerLines = [customer?.name, customer?.contactName, customer?.billingAddress, customer?.tin ? `TIN: ${customer.tin}` : ""].filter(Boolean) as string[];
@@ -26,35 +27,40 @@ export function buildDocumentPdf(
   if (logo) {
     pdf.addImage(logo, "PNG", 16, 10, 14, 14);
   }
-  pdf.text(organization.name || "Teknolikha", brandX, 17);
+  const brandWidth = isInvoice ? pageWidth - brandX - 55 : pageWidth - brandX - 68;
+  const brandLines = pdf.splitTextToSize(organization.name || "Teknolikha", brandWidth);
+  pdf.text(brandLines, brandX, 17);
+  const contactY = 24 + (brandLines.length - 1) * 7;
   pdf.setFont("helvetica", "normal");
   pdf.setFontSize(8.5);
   const organizationText = [organization.address, organization.tin ? `TIN: ${organization.tin}` : "", organization.email, organization.phone].filter(Boolean).join("  |  ");
-  pdf.text(pdf.splitTextToSize(organizationText, pageWidth - 95 - brandX), brandX, 24);
+  const contacts = pdf.splitTextToSize(organizationText, brandWidth);
+  pdf.text(contacts, brandX, contactY);
   pdf.setFont("helvetica", "bold");
   pdf.setFontSize(16);
   pdf.text(type.toUpperCase(), pageWidth - 15, 17, { align: "right" });
   pdf.setFont("helvetica", "normal");
   pdf.setFontSize(9);
-  pdf.text(document.number, pageWidth - 15, 24, { align: "right" });
+  const numberLines = pdf.splitTextToSize(document.number, isInvoice ? 38 : 58);
+  pdf.text(numberLines, pageWidth - 15, 24, { align: "right" });
   pdf.setDrawColor(190);
   pdf.setLineWidth(0.2);
-  pdf.line(15, 38, pageWidth - 15, 38);
+  const dividerY = Math.max(isInvoice ? 30 : 38, contactY + contacts.length * 3.6, 25 + numberLines.length * 4);
+  pdf.line(15, dividerY, pageWidth - 15, dividerY);
 
-  pdf.setFont("helvetica", "bold");
-  pdf.setFontSize(9);
-  pdf.text("BILL TO", 15, 51);
-  pdf.text("DOCUMENT DETAILS", 112, 51);
-  pdf.setFont("helvetica", "normal");
-  pdf.setFontSize(10);
-  const billing = pdf.splitTextToSize(customerLines.join("\n") || "—", 80);
-  pdf.text(billing, 15, 57);
   const details = [`Date: ${displayDate(document.date)}`, ...(document.dueDate ? [`Due date: ${displayDate(document.dueDate)}`] : []), `Subject: ${document.subject || "—"}`];
-  const detailLines = pdf.splitTextToSize(details.join("\n"), 80);
-  pdf.text(detailLines, 112, 57);
+  autoTable(pdf, {
+    startY: dividerY + 5, margin: { left: 15, right: 15 }, theme: "plain",
+    head: [["BILL TO", "DOCUMENT DETAILS"]],
+    body: [[customerLines.join("\n") || "—", details.join("\n")]],
+    styles: { cellPadding: 1, textColor: 32 },
+    headStyles: { fontStyle: "bold", fontSize: 9 }, bodyStyles: { fontSize: 10 },
+    columnStyles: { 0: { cellWidth: (pageWidth - 30) / 2 } },
+  });
+  const headerEnd = (pdf as typeof pdf & { lastAutoTable: { finalY: number } }).lastAutoTable.finalY;
 
   autoTable(pdf, {
-    startY: Math.max(82, 60 + 4.4 * Math.max(billing.length, detailLines.length)),
+    startY: Math.max(isInvoice ? 0 : 82, headerEnd + 5),
     head: [["#", "Item / description", "Qty", "Unit", "Rate", "Amount"]],
     body: lines.map((line, index) => [
       String(index + 1),
@@ -65,9 +71,10 @@ export function buildDocumentPdf(
       pdfMoney(line.amount),
     ]),
     theme: "grid",
+    styles: { cellPadding: isInvoice ? 1.15 : 1.76 },
     headStyles: { fillColor: 255, textColor: 32, lineColor: 190, lineWidth: 0.15, fontStyle: "bold", fontSize: 8 },
     bodyStyles: { fontSize: 8.5, textColor: 38 },
-    columnStyles: { 0: { halign: "center", cellWidth: 9 }, 2: { halign: "right", cellWidth: 15 }, 3: { cellWidth: 18 }, 4: { halign: "right", cellWidth: 28 }, 5: { halign: "right", cellWidth: 29 } },
+    columnStyles: { 0: { halign: "center", cellWidth: isInvoice ? 7 : 9 }, 2: { halign: "right", cellWidth: isInvoice ? 12 : 15 }, 3: { cellWidth: isInvoice ? 12 : 18 }, 4: { halign: "right", cellWidth: isInvoice ? 23 : 28 }, 5: { halign: "right", cellWidth: isInvoice ? 25 : 29 } },
     margin: { left: 15, right: 15 },
   });
 
@@ -79,12 +86,13 @@ export function buildDocumentPdf(
     ["Total", pdfMoney(document.total)],
     ...(typeof document.paidAmount === "number" ? [["Down payment / payments", `-${pdfMoney(document.paidAmount)}`], ["Balance due", pdfMoney(Math.max(0, document.total - document.paidAmount))]] : []),
   ];
-  y += 11;
+  y += isInvoice ? 4 : 11;
   autoTable(pdf, {
     startY: y,
     body: totalsRows,
     theme: "plain",
     tableWidth: 78,
+    pageBreak: "avoid",
     margin: { left: pageWidth - 93 },
     styles: { fontSize: 9, cellPadding: 2 },
     columnStyles: { 0: { fontStyle: "bold" }, 1: { halign: "right" } },

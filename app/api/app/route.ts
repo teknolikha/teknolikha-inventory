@@ -1,9 +1,13 @@
-import { desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, gte, lt, sql } from "drizzle-orm";
 import { auth } from "@/auth";
 import { changeOwnPassword, hashPassword, SetupError } from "@/lib/auth-users";
 import { packDescription, pieceUnit } from "@/lib/document-lines";
-import { getDb } from "../../../db";
+import { orderSources, orderStages } from "../../../lib/orders";
+import { WALK_IN_ID, WALK_IN_NAME } from "../../../lib/walk-in";
+import { getDb, withWriteTransaction } from "../../../db";
 import {
+  activityLogs,
+  archivedYears,
   customers,
   expenseCategories,
   expenses,
@@ -196,6 +200,7 @@ async function saveCustomer(data: RecordInput) {
     updatedAt: now,
   };
   if (id) {
+    if (id === WALK_IN_ID) throw new AppAccessError("The walk-in customer is reserved for counter sales.");
     await ownCustomer(id);
     await db.update(customers).set(values).where(eq(customers.id, id));
   } else {
@@ -209,8 +214,10 @@ async function saveCustomer(data: RecordInput) {
 async function deleteCustomer(data: RecordInput) {
   const id = required(data.id, "Customer");
   const db = getDb();
-  await ownCustomer(id);
+  const removed = await ownCustomer(id);
+  if (id === WALK_IN_ID) throw new AppAccessError("The walk-in customer is reserved for counter sales.");
   await db.delete(customers).where(eq(customers.id, id));
+  return removed.name;
 }
 
 async function saveItem(data: RecordInput) {
@@ -240,8 +247,9 @@ async function saveItem(data: RecordInput) {
 async function deleteItem(data: RecordInput) {
   const id = required(data.id, "Item");
   const db = getDb();
-  await ownItem(id);
+  const removed = await ownItem(id);
   await db.delete(items).where(eq(items.id, id));
+  return removed.name;
 }
 
 async function saveQuote(data: RecordInput, memberId: string) {
@@ -286,6 +294,7 @@ async function saveQuote(data: RecordInput, memberId: string) {
     });
   }
   await db.insert(quoteItems).values(lines.map((line) => ({ ...line, quoteId })));
+  return quoteId;
 }
 
 async function deleteQuote(data: RecordInput) {
@@ -295,6 +304,7 @@ async function deleteQuote(data: RecordInput) {
   if (quote.convertedInvoiceId) throw new AppAccessError("Converted quotes are retained as a financial record.");
   await db.delete(quoteItems).where(eq(quoteItems.quoteId, id));
   await db.delete(quotes).where(eq(quotes.id, id));
+  return quote.number;
 }
 
 async function convertQuote(data: RecordInput, memberId: string) {
@@ -314,6 +324,7 @@ async function convertQuote(data: RecordInput, memberId: string) {
     number: await nextDocumentNumber("invoice"),
     customerId: quote.customerId,
     quoteId: quote.id,
+    orderProgress: "Queued",
     invoiceDate: today,
     dueDate,
     subject: quote.subject,
@@ -344,6 +355,7 @@ async function convertQuote(data: RecordInput, memberId: string) {
     .update(quotes)
     .set({ convertedInvoiceId: invoiceId, updatedAt: new Date().toISOString() })
     .where(eq(quotes.id, quote.id));
+  return invoiceId;
 }
 
 async function saveInvoice(data: RecordInput, memberId: string) {
@@ -351,7 +363,12 @@ async function saveInvoice(data: RecordInput, memberId: string) {
   const now = new Date().toISOString();
   const id = asId(data.id);
   const customerId = required(data.customerId, "Customer");
-  await ownCustomer(customerId);
+  if (customerId === WALK_IN_ID) {
+    await db.insert(customers).values({ id: WALK_IN_ID, organizationId: ORGANIZATION_ID, name: WALK_IN_NAME })
+      .onConflictDoNothing({ target: customers.id });
+  } else {
+    await ownCustomer(customerId);
+  }
   const lines = parseLines(data.lines);
   const subtotal = total(lines);
   const documentDiscount = discount(data, subtotal);
@@ -359,7 +376,14 @@ async function saveInvoice(data: RecordInput, memberId: string) {
   const status = ["draft", "sent", "partially_paid", "paid", "overdue", "void"].includes(requestedStatus)
     ? requestedStatus
     : "draft";
+  if (data.orderSource !== undefined && !orderSources.some(source => source === data.orderSource)) throw new AppAccessError("Choose a valid order source.");
+  const pickupDate = data.pickupDate === undefined ? undefined : String(data.pickupDate);
+  if (pickupDate && (!/^\d{4}-\d{2}-\d{2}$/.test(pickupDate) || !Number.isFinite(Date.parse(pickupDate)) || new Date(pickupDate).toISOString().slice(0, 10) !== pickupDate)) {
+    throw new AppAccessError("Choose a valid pickup date.");
+  }
   const values = {
+    ...(data.orderSource !== undefined && { orderSource: String(data.orderSource) }),
+    ...(pickupDate !== undefined && { pickupDate }),
     customerId,
     invoiceDate: date(data.invoiceDate),
     dueDate: date(data.dueDate),
@@ -378,12 +402,10 @@ async function saveInvoice(data: RecordInput, memberId: string) {
     const paidAmount = existing.paidAmount;
     if (paidAmount > values.total) throw new AppAccessError("The invoice total cannot be less than payments already received.");
     const paymentStatus = paidAmount >= values.total && (paidAmount || existing.rewardDiscount) ? "paid" : paidAmount > 0 ? "partially_paid" : status;
-    await db.batch([
-      db.update(invoices).set({ ...values, status: paymentStatus }).where(eq(invoices.id, id)),
-      db.delete(invoiceItems).where(eq(invoiceItems.invoiceId, id)),
-      db.insert(invoiceItems).values(lines.map((line) => ({ ...line, invoiceId: id }))),
-    ]);
-    return;
+    await db.update(invoices).set({ ...values, status: paymentStatus }).where(eq(invoices.id, id));
+    await db.delete(invoiceItems).where(eq(invoiceItems.invoiceId, id));
+    await db.insert(invoiceItems).values(lines.map((line) => ({ ...line, invoiceId: id })));
+    return id;
   }
 
   const deposit = asRecord(data.downPayment);
@@ -400,21 +422,22 @@ async function saveInvoice(data: RecordInput, memberId: string) {
     if (saved?.creator === memberId && saved.org === ORGANIZATION_ID) return;
   }
   const create = db.insert(invoices).values({
-    ...values, id: invoiceId, organizationId: ORGANIZATION_ID,
+    ...values, orderProgress: "Queued", id: invoiceId, organizationId: ORGANIZATION_ID,
     number: await nextDocumentNumber("invoice"), quoteId: text(data.quoteId) || null,
     createdBy: memberId, paidAmount: amount,
     status: amount ? (amount === documentDiscount.total ? "paid" : "partially_paid") : status,
   });
   const entries = db.insert(invoiceItems).values(lines.map((line) => ({ ...line, invoiceId })));
+  await create;
+  await entries;
   if (amount) {
-    await db.batch([create, entries, db.insert(payments).values({
+    await db.insert(payments).values({
       id: newId(), invoiceId, amount, createdBy: memberId,
       paymentDate: date(deposit.paymentDate || values.invoiceDate),
       method: text(deposit.method) || "Cash", reference: text(deposit.reference), notes: "Down payment",
-    })]);
-  } else {
-    await db.batch([create, entries]);
+    });
   }
+  return invoiceId;
 }
 
 async function deleteInvoice(data: RecordInput) {
@@ -427,6 +450,7 @@ async function deleteInvoice(data: RecordInput) {
   await db.delete(invoiceItems).where(eq(invoiceItems.invoiceId, id));
   await db.delete(payments).where(eq(payments.invoiceId, id));
   await db.delete(invoices).where(eq(invoices.id, id));
+  return invoice.number;
 }
 
 async function recordPayment(data: RecordInput, memberId: string) {
@@ -503,8 +527,9 @@ async function saveExpense(data: RecordInput, member: AppMember) {
 async function deleteExpense(data: RecordInput, member: AppMember) {
   const id = required(data.id, "Expense");
   const db = getDb();
-  await ownExpense(id, member);
+  const removed = await ownExpense(id, member);
   await db.delete(expenses).where(eq(expenses.id, id));
+  return removed.expenseDate;
 }
 
 async function saveExpenseCategory(data: RecordInput) {
@@ -536,6 +561,7 @@ async function deleteExpenseCategory(data: RecordInput) {
   const [used] = await db.select({ id: expenses.id }).from(expenses).where(eq(expenses.categoryId, id)).limit(1);
   if (used) throw new AppAccessError("This category is used by an expense and cannot be deleted.");
   await db.delete(expenseCategories).where(eq(expenseCategories.id, id));
+  return record.name;
 }
 
 async function saveOrganization(data: RecordInput) {
@@ -602,9 +628,33 @@ function message(error: unknown) {
   return "Something went wrong. Please try again.";
 }
 
-export async function GET() {
+export async function GET(request?: Request) {
   try {
     const identity = await currentIdentity();
+    const query = request && new URL(request.url).searchParams;
+    if (query?.get("view") === "logs") {
+      const member = await ensureMember(identity);
+      await requireAdmin(member);
+      const page = Math.max(0, Math.min(1000000, Math.floor(Number(query.get("page")) || 0)));
+      const actor = query.get("actor"), action = query.get("action");
+      const from = query.get("from"), to = query.get("to");
+      if ([from, to].some(v => v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) || (from && to && from > to)) {
+        throw new AppAccessError("Choose a valid date range.");
+      }
+      const org = eq(activityLogs.organizationId, ORGANIZATION_ID);
+      const db = getDb();
+      const [rows, types, actors] = await Promise.all([
+        db.select().from(activityLogs).where(and(org, actor ? eq(activityLogs.actorId, actor) : undefined,
+          action ? eq(activityLogs.action, action) : undefined,
+          from ? gte(activityLogs.createdAt, from + "T00:00:00+08:00") : undefined,
+          to ? lt(activityLogs.createdAt, sql`${to + "T00:00:00+08:00"}::timestamptz + interval '24 hours'`) : undefined))
+          .orderBy(desc(activityLogs.createdAt), desc(activityLogs.id)).limit(51).offset(page * 50),
+        db.selectDistinct({ action: activityLogs.action }).from(activityLogs).where(org).orderBy(activityLogs.action),
+        db.selectDistinctOn([activityLogs.actorId], { id: activityLogs.actorId, name: activityLogs.actorName }).from(activityLogs)
+          .where(org).orderBy(activityLogs.actorId, desc(activityLogs.createdAt)),
+      ]);
+      return Response.json({ rows: rows.slice(0, 50), more: rows.length > 50, types, actors });
+    }
     return Response.json(await getSnapshot(identity));
   } catch (error) {
     return Response.json({ error: message(error) }, { status: error instanceof AppAccessError ? 403 : 500 });
@@ -619,50 +669,177 @@ export async function POST(request: Request) {
     const identity = await currentIdentity();
     const member = await ensureMember(identity);
 
-    let savedId: string | undefined;
-    switch (action) {
-      case "invoicePaymentHistory": {
-        const invoice = await ownInvoice(required(data.invoiceId, "Invoice"));
-        const rows = await getDb().select().from(payments).where(eq(payments.invoiceId, invoice.id))
-          .orderBy(desc(payments.paymentDate), desc(payments.createdAt));
-        return Response.json({ payments: rows });
-      }
-      case "redeemRewards": {
-        const points = Number(data.points);
-        const previous = Number(data.previousCredit);
-        if (!Number.isSafeInteger(points) || points < 100 || points > 21474836 || points % 100 || !Number.isSafeInteger(previous)) {
-          throw new AppAccessError("Enter points in blocks of 100.");
-        }
-        const result = await getDb().execute(sql`SELECT redeem_rewards(${required(data.invoiceId, "Invoice")}, ${ORGANIZATION_ID}, ${required(data.customerId, "Customer")}, ${points}::integer, ${previous}::integer) AS outcome`);
-        if (result.rows[0]?.outcome !== "ok") throw new AppAccessError(String(result.rows[0]?.outcome));
-        break;
-      }
-      case "saveCustomer": savedId = await saveCustomer(data); break;
-      case "deleteCustomer": await deleteCustomer(data); break;
-      case "saveItem": savedId = await saveItem(data); break;
-      case "deleteItem": await deleteItem(data); break;
-      case "saveQuote": await saveQuote(data, member.id); break;
-      case "deleteQuote": await deleteQuote(data); break;
-      case "convertQuote": await convertQuote(data, member.id); break;
-      case "saveInvoice": await saveInvoice(data, member.id); break;
-      case "deleteInvoice": await deleteInvoice(data); break;
-      case "recordPayment": await recordPayment(data, member.id); break;
-      case "voidInvoice": await voidInvoice(data); break;
-      case "changePassword":
-        await changeOwnPassword(member.id, passwordValue(data.currentPassword), passwordValue(data.newPassword));
-        break;
-      case "saveExpense": await saveExpense(data, member); break;
-      case "deleteExpense": await deleteExpense(data, member); break;
-      case "saveExpenseCategory":
-        if (asId(data.id)) await requireAdmin(member);
-        await saveExpenseCategory(data);
-        break;
-      case "deleteExpenseCategory": await requireAdmin(member).then(() => deleteExpenseCategory(data)); break;
-      case "saveOrganization": await requireAdmin(member).then(() => saveOrganization(data)); break;
-      case "saveUser": await requireAdmin(member).then(() => saveUser(data)); break;
-      default: throw new AppAccessError("That action is not available.");
+    if (action === "invoicePaymentHistory") {
+      const invoice = await ownInvoice(required(data.invoiceId, "Invoice"));
+      const rows = await getDb().select().from(payments).where(eq(payments.invoiceId, invoice.id))
+        .orderBy(desc(payments.paymentDate), desc(payments.createdAt));
+      return Response.json({ payments: rows });
     }
-
+    let savedId: string | undefined;
+    await withWriteTransaction(async () => {
+      let event = "";
+      let reference = "";
+      let amount: number | null = null;
+      const editing = Boolean(asId(data.id));
+      const log = (action: string, reference: string, amount: number | null) =>
+        getDb().insert(activityLogs).values({ id: newId(), organizationId: ORGANIZATION_ID,
+          actorId: member.id, actorName: member.name, action, reference, amount });
+      switch (action) {
+        case "redeemRewards": {
+          const points = Number(data.points);
+          const previous = Number(data.previousCredit);
+          if (!Number.isSafeInteger(points) || points < 100 || points > 21474836 || points % 100 || !Number.isSafeInteger(previous)) {
+            throw new AppAccessError("Enter points in blocks of 100.");
+          }
+          const result = await getDb().execute(sql`SELECT redeem_rewards(${required(data.invoiceId, "Invoice")}, ${ORGANIZATION_ID}, ${required(data.customerId, "Customer")}, ${points}::integer, ${previous}::integer) AS outcome`);
+          if (result.rows[0]?.outcome !== "ok") throw new AppAccessError(String(result.rows[0]?.outcome));
+          event = "Redeem points";
+          reference = (await ownInvoice(String(data.invoiceId))).number;
+          amount = points * 100;
+          break;
+        }
+        case "saveCustomer":
+          savedId = await saveCustomer(data);
+          event = editing ? "Update customer" : "Create customer";
+          reference = text(data.name);
+          break;
+        case "deleteCustomer":
+          reference = await deleteCustomer(data);
+          event = "Delete customer";
+          break;
+        case "saveItem":
+          savedId = await saveItem(data);
+          event = editing ? "Update item" : "Create item";
+          reference = text(data.name);
+          break;
+        case "deleteItem":
+          reference = await deleteItem(data);
+          event = "Delete item";
+          break;
+        case "saveQuote": {
+          const previous = editing ? await ownQuote(String(data.id)) : undefined;
+          const row = await ownQuote(await saveQuote(data, member.id));
+          event = previous && previous.status !== "approved" && row.status === "approved" ? "Approve quote" : editing ? "Update quote" : "Create quote";
+          reference = row.number;
+          amount = row.total;
+          break;
+        }
+        case "deleteQuote":
+          reference = await deleteQuote(data);
+          event = "Delete quote";
+          break;
+        case "convertQuote": {
+          const row = await ownInvoice(await convertQuote(data, member.id));
+          reference = (await ownQuote(String(data.id))).number + " → " + row.number;
+          event = "Convert quote";
+          amount = row.total;
+          break;
+        }
+        case "updateOrderProgress": {
+          const id = required(data.id, "Invoice");
+          const stage = required(data.stage, "Order progress");
+          if (!orderStages.some(value => value === stage)) throw new AppAccessError("Choose a valid order stage.");
+          const [row] = await getDb().update(invoices).set({ orderProgress: stage, updatedAt: new Date().toISOString() })
+            .where(and(eq(invoices.id, id), eq(invoices.organizationId, ORGANIZATION_ID), eq(invoices.orderProgress, required(data.previous, "Previous stage")), sql`${invoices.status} <> 'void'`)).returning();
+          if (!row) throw new AppAccessError("Order changed. Refresh and check its current stage.");
+          event = "Update order progress";
+          reference = row.number + " · " + stage;
+          break;
+        }
+        case "archiveYear":
+        case "reopenYear": {
+          await requireAdmin(member);
+          const year = Number(data.year);
+          const currentYear = Number(new Intl.DateTimeFormat("en", { timeZone: "Asia/Manila", year: "numeric" }).format(new Date()));
+          if (!Number.isInteger(year) || year < 1900 || year > currentYear) throw new AppAccessError("Choose a valid invoice year.");
+          if (action === "archiveYear") {
+            const added = await getDb().insert(archivedYears).values({ organizationId: ORGANIZATION_ID, year }).onConflictDoNothing().returning();
+            if (!added.length) break;
+          } else {
+            const removed = await getDb().delete(archivedYears).where(and(eq(archivedYears.organizationId, ORGANIZATION_ID), eq(archivedYears.year, year))).returning();
+            if (!removed.length) break;
+          }
+          event = action === "archiveYear" ? "Archive invoice year" : "Reopen invoice year";
+          reference = String(year);
+          break;
+        }
+        case "markInvoiceSent": {
+          const updated = await getDb().update(invoices).set({ status: "sent", updatedAt: new Date().toISOString() })
+            .where(and(eq(invoices.id, required(data.id, "Invoice")), eq(invoices.organizationId, ORGANIZATION_ID), eq(invoices.status, "draft")))
+            .returning();
+          if (!updated.length) throw new AppAccessError("Only draft invoices can be marked as sent.");
+          reference = updated[0].number;
+          event = "Mark invoice sent";
+          break;
+        }
+        case "saveInvoice": {
+          const id = await saveInvoice(data, member.id);
+          if (!id) break;
+          // An already committed create request was retried.
+          const row = await ownInvoice(id);
+          event = editing ? "Update invoice" : "Create invoice";
+          reference = row.number;
+          amount = row.total;
+          if (!editing && row.paidAmount) await log("Add payment", row.number + " · Down payment", row.paidAmount);
+          break;
+        }
+        case "deleteInvoice":
+          reference = await deleteInvoice(data);
+          event = "Delete invoice";
+          break;
+        case "recordPayment":
+          await recordPayment(data, member.id);
+          event = "Add payment";
+          reference = (await ownInvoice(String(data.invoiceId))).number;
+          amount = toCents(data.amount);
+          break;
+        case "voidInvoice":
+          await voidInvoice(data);
+          event = "Void invoice";
+          reference = (await ownInvoice(String(data.id))).number;
+          break;
+        case "changePassword":
+          await changeOwnPassword(member.id, passwordValue(data.currentPassword), passwordValue(data.newPassword));
+          event = "Change password";
+          reference = member.name;
+          break;
+        case "saveExpense":
+          await saveExpense(data, member);
+          event = editing ? "Update expense" : "Add expense";
+          reference = (await getDb().select({ name: expenseCategories.name }).from(expenseCategories).where(eq(expenseCategories.id, String(data.categoryId))))[0].name;
+          amount = toCents(data.amount);
+          break;
+        case "deleteExpense":
+          reference = await deleteExpense(data, member);
+          event = "Delete expense";
+          break;
+        case "saveExpenseCategory":
+          if (asId(data.id)) await requireAdmin(member);
+          await saveExpenseCategory(data);
+          event = editing ? "Update expense category" : "Create expense category";
+          reference = text(data.name);
+          break;
+        case "deleteExpenseCategory":
+          await requireAdmin(member);
+          reference = await deleteExpenseCategory(data);
+          event = "Delete expense category";
+          break;
+        case "saveOrganization":
+          await requireAdmin(member);
+          await saveOrganization(data);
+          event = "Update organization";
+          reference = text(data.name);
+          break;
+        case "saveUser":
+          await requireAdmin(member);
+          await saveUser(data);
+          event = editing ? "Update team member" : "Create team member";
+          reference = text(data.name);
+          break;
+        default: throw new AppAccessError("That action is not available.");
+      }
+      if (event) await log(event, reference, amount);
+    });
     return Response.json({ snapshot: await getSnapshot(identity), savedId });
   } catch (error) {
     return Response.json({ error: message(error) }, { status: error instanceof AppAccessError || error instanceof SetupError ? 400 : 500 });

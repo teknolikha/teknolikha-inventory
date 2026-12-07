@@ -1,6 +1,7 @@
 import { and, desc, eq } from "drizzle-orm";
 import { getDb } from "../db";
 import {
+  archivedYears,
   customers,
   expenseCategories,
   expenses,
@@ -38,6 +39,7 @@ const publicUserColumns = {
 };
 
 export type AppSnapshot = {
+  archivedYears: number[];
   member: AppMember;
   organization: typeof organizations.$inferSelect;
   customers: (typeof customers.$inferSelect)[];
@@ -108,6 +110,7 @@ export async function getSnapshot(identity: AppIdentity): Promise<AppSnapshot> {
     categoryRows,
     expenseRows,
     userRows,
+    yearRows,
   ] = await Promise.all([
     db
       .select()
@@ -147,9 +150,11 @@ export async function getSnapshot(identity: AppIdentity): Promise<AppSnapshot> {
       .where(and(eq(expenses.organizationId, ORGANIZATION_ID), member.role === "admin" ? undefined : eq(expenses.createdBy, member.id)))
       .orderBy(desc(expenses.expenseDate), desc(expenses.createdAt)),
     member.role === "admin" ? db.select(publicUserColumns).from(users).orderBy(users.name) : [],
+    db.select({ year: archivedYears.year }).from(archivedYears).where(eq(archivedYears.organizationId, ORGANIZATION_ID)).orderBy(desc(archivedYears.year)),
   ]);
 
   return {
+    archivedYears: yearRows.map(row => row.year),
     member,
     organization,
     customers: customerRows,
