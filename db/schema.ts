@@ -263,3 +263,14 @@ export const archivedYears = pgTable("archived_years", {
   organizationId: text("organization_id").notNull(),
   year: integer("year").notNull(),
 }, t => [primaryKey({ columns: [t.organizationId, t.year] })]);
+export const messengerMessages = pgTable("messenger_messages", {
+  id: text("id").primaryKey(),
+  pageId: text("page_id").notNull(),
+  contactId: text("contact_id").notNull(),
+  body: text("body").notNull(),
+  direction: text("direction").notNull(),
+  state: text("state").notNull(),
+  actorId: text("actor_id"),
+  actorName: text("actor_name"),
+  sentAt: timestamp("sent_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+}, t => [index("messenger_thread_time").on(t.pageId, t.contactId, t.sentAt)]);

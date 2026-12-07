@@ -18,6 +18,7 @@
     },
     { "idx": 2, "version": "7", "when": 1796175600000, "tag": "0002_customer_rewards", "breakpoints": true },
     { "idx": 3, "version": "7", "when": 1796601600000, "tag": "0003_activity_logs", "breakpoints": true },
-    { "idx": 4, "version": "7", "when": 1796601601000, "tag": "0004_order_tracking", "breakpoints": true }
+    { "idx": 4, "version": "7", "when": 1796601601000, "tag": "0004_order_tracking", "breakpoints": true },
+    { "idx": 5, "version": "7", "when": 1796601602000, "tag": "0005_messenger_inbox", "breakpoints": true }
   ]
 }
