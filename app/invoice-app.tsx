@@ -45,7 +45,7 @@ import { loadDocumentLogo, showPrintablePdf } from "../lib/document-print";
 import { PdfTemplateSettings } from "./pdf-template-settings";
 import { PaymentsView } from "./payments-view";
 import { InventoryView } from "./inventory-view";
-import type { PdfTemplate, DocumentKind } from "../lib/pdf-template";
+import { savedTemplate, type PdfTemplate, type DocumentKind } from "../lib/pdf-template";
 import { InboxView } from "./inbox-view";
 type View = "payments" | "inventory"
   | "inbox"
@@ -923,7 +923,7 @@ function DocumentForm({ createEntry, error, kind, document, data, sourceLines, b
     invoiceDate: !isQuote ? invoice?.invoiceDate || today() : "",
     dueDate: !isQuote ? invoice?.dueDate || dueInThirtyDays() : "",
     subject: document?.subject || "",
-    terms: document?.terms ?? "Thank you for your business.",
+    terms: document?.terms ?? savedTemplate(isQuote ? "Quote" : "Invoice", data.organization.pdfTemplates).terms,
     status: creatingInvoice ? "sent" : document?.status || "draft",
     orderSource: invoice?.orderSource || "Unspecified",
     pickupDate: invoice?.pickupDate || "",

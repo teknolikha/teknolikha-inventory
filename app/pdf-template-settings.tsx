@@ -34,7 +34,7 @@ function TemplateForm({ kind, organization, admin, busy, onSave }: Props & { kin
       size: Number(form.get("size")), showLogo: form.has("showLogo"),
       ...Object.fromEntries(["top", "bottom", "left", "right"].map(side => [side, Number(form.get(side))])),
     } : saved);
-    if (!result.success) { setStatus("Check the font size and margins."); return; }
+    if (!result.success) { setStatus("Check the font size, margins and terms."); return; }
     setStatus(""); setWorking(true);
     try {
       if (action === "save" && admin) {
@@ -45,7 +45,7 @@ function TemplateForm({ kind, organization, admin, busy, onSave }: Props & { kin
           result.data.showLogo ? loadDocumentLogo(organization.logoUrl) : Promise.resolve(undefined)]);
         const pdf = buildDocumentPdf(kind, {
           date: "2026-12-08", dueDate: "2027-01-07", number: "SAMPLE-001", subject: "Custom printing order",
-          terms: "Please review the printed proof before production.", subtotal: 250000, discountType: "none", discountValue: 0,
+          terms: result.data.terms, subtotal: 250000, discountType: "none", discountValue: 0,
           total: 250000, paidAmount: kind === "Invoice" ? 50000 : undefined,
         }, organization, { name: "Sample customer", contactName: "", billingAddress: "", tin: "" },
         [{ itemName: "Printed shirts", description: "Front print, assorted sizes", quantity: 10, unit: "pcs", unitPrice: 25000, amount: 250000 }], logo, result.data);
@@ -66,6 +66,7 @@ function TemplateForm({ kind, organization, admin, busy, onSave }: Props & { kin
         {(["top", "bottom", "left", "right"] as const).map(side => <label className="capitalize" key={side}>{side}<input aria-label={side + " margin in centimeters"} className={input} type="number" name={side} min="0" max="2.5" step="0.01" required defaultValue={defaults[side]} /></label>)}
       </fieldset>
       <label className="flex items-center gap-2"><input type="checkbox" name="showLogo" defaultChecked={defaults.showLogo} />Show company logo</label>
+      <label className="sm:col-span-3">Terms &amp; conditions<textarea className={input} name="terms" rows={3} maxLength={1000} defaultValue={defaults.terms} /><span className="mt-1 block text-xs font-normal text-slate-500">Filled in on every new document. You can still change it per order.</span></label>
     </fieldset>
     <div className="flex flex-wrap gap-2">
       <button type="submit" value="preview" disabled={working || busy} className={button}>Preview sample PDF</button>
