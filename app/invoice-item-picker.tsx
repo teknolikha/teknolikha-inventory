@@ -73,7 +73,7 @@ export function InvoiceItemPicker({ items, itemId, itemName, customLine, onSelec
     document.getElementById(listId + "-" + index)?.scrollIntoView({ block: "nearest" });
   }
   return <div className="mb-1.5" onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) close(); }}>
-    <div className="flex items-stretch rounded-lg border border-slate-200 bg-white focus-within:border-neutral-500">
+    <div className="flex items-stretch rounded-lg border border-slate-200 bg-white focus-within:border-brand">
       <input ref={input} type="text" role="combobox" aria-label="Line item" aria-expanded={open} aria-autocomplete="list"
         aria-controls={open ? listId : undefined} aria-activedescendant={active >= 0 && open ? listId + "-" + active : undefined}
         autoComplete="off" placeholder="Type or Click an item" value={query ?? (customLine ? "Custom line" : itemName)}

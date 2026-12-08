@@ -39,7 +39,7 @@ export function ListTable<T extends { id: string }>({ label, rows, columns, newe
           </button>
         </th>)}<th scope="col"><span className="sr-only">Actions</span></th></tr>
       </thead>
-      <tbody className="divide-y divide-slate-100">{sorted.map(row => <tr key={row.id} className="hover:bg-slate-50">
+      <tbody className="row-stagger divide-y divide-slate-100">{sorted.map(row => <tr key={row.id} className="hover:bg-slate-50">
         {columns.map(col => <td data-label={col.label} key={col.label} className={`px-3 py-3 ${col.numeric ? "whitespace-nowrap text-right tabular-nums" : ""}`}>
           {col.render ? col.render(row) : col.value(row)}
         </td>)}

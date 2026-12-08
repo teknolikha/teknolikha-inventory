@@ -635,6 +635,7 @@ export async function GET(request?: Request) {
     const identity = await currentIdentity();
     const query = request && new URL(request.url).searchParams;
     if (query?.get("view") === "logs") {
+      const LOG_PAGE_SIZE = 20;
       const member = await ensureMember(identity);
       await requireAdmin(member);
       const page = Math.max(0, Math.min(1000000, Math.floor(Number(query.get("page")) || 0)));
@@ -652,12 +653,12 @@ export async function GET(request?: Request) {
           search ? ilike(activityLogs.reference, `%${search}%`) : undefined,
           from ? gte(activityLogs.createdAt, from + "T00:00:00+08:00") : undefined,
           to ? lt(activityLogs.createdAt, sql`${to + "T00:00:00+08:00"}::timestamptz + interval '24 hours'`) : undefined))
-          .orderBy(desc(activityLogs.createdAt), desc(activityLogs.id)).limit(51).offset(page * 50),
+          .orderBy(desc(activityLogs.createdAt), desc(activityLogs.id)).limit(LOG_PAGE_SIZE + 1).offset(page * LOG_PAGE_SIZE),
         db.selectDistinct({ action: activityLogs.action }).from(activityLogs).where(org).orderBy(activityLogs.action),
         db.selectDistinctOn([activityLogs.actorId], { id: activityLogs.actorId, name: activityLogs.actorName }).from(activityLogs)
           .where(org).orderBy(activityLogs.actorId, desc(activityLogs.createdAt)),
       ]);
-      return Response.json({ rows: rows.slice(0, 50), more: rows.length > 50, types, actors });
+      return Response.json({ rows: rows.slice(0, LOG_PAGE_SIZE), more: rows.length > LOG_PAGE_SIZE, types, actors });
     }
     return Response.json(await getSnapshot(identity));
   } catch (error) {

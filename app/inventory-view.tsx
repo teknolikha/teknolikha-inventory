@@ -9,7 +9,7 @@ type Movement = { id: string; itemId: string; change: number; note: string; acto
 type Popup = { kind: "edit"; item?: Stock } | { kind: "in" | "out" | "history"; item: Stock } | null;
 
 const field = "mt-1 block w-full rounded-lg border border-slate-300 bg-white p-2 text-sm";
-const primary = "rounded-lg bg-neutral-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40";
+const primary = "rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white disabled:opacity-40";
 const when = new Intl.DateTimeFormat("en-PH", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Manila" });
 const isLow = (s: Stock) => s.quantity <= s.lowStock;
 

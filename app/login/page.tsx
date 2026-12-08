@@ -46,10 +46,10 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-950 px-4 py-10 text-slate-900">
+    <main className="flex min-h-screen items-center justify-center bg-night px-4 py-10 text-slate-900">
       <section className="w-full max-w-md rounded-2xl bg-white p-8 shadow-2xl shadow-slate-950/30 sm:p-10">
         <div className="mb-8">
-          <p className="text-sm font-semibold uppercase tracking-[0.2em] text-cyan-700">
+          <p className="text-sm font-semibold uppercase tracking-[0.2em] text-brand">
             Teknolikha
           </p>
           <h1 className="mt-2 text-3xl font-bold tracking-tight text-slate-950">
@@ -70,7 +70,7 @@ export default function LoginPage() {
             </label>
             <input
               autoComplete="email"
-              className="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-slate-950 outline-none transition placeholder:text-slate-400 focus:border-cyan-600 focus:ring-4 focus:ring-cyan-100"
+              className="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-slate-950 outline-none transition placeholder:text-slate-400 focus:border-brand focus:ring-4 focus:ring-brand-tint"
               id="email"
               name="email"
               onChange={(event) => setEmail(event.target.value)}
@@ -89,7 +89,7 @@ export default function LoginPage() {
             </label>
             <input
               autoComplete="current-password"
-              className="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-slate-950 outline-none transition placeholder:text-slate-400 focus:border-cyan-600 focus:ring-4 focus:ring-cyan-100"
+              className="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-slate-950 outline-none transition placeholder:text-slate-400 focus:border-brand focus:ring-4 focus:ring-brand-tint"
               id="password"
               name="password"
               onChange={(event) => setPassword(event.target.value)}
@@ -109,7 +109,7 @@ export default function LoginPage() {
           ) : null}
 
           <button
-            className="w-full rounded-lg bg-cyan-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-cyan-800 focus:outline-none focus:ring-4 focus:ring-cyan-200 disabled:cursor-not-allowed disabled:opacity-60"
+            className="w-full rounded-lg bg-brand px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-strong focus:outline-none focus:ring-4 focus:ring-brand-soft disabled:cursor-not-allowed disabled:opacity-60"
             disabled={isSubmitting}
             type="submit"
           >
@@ -118,7 +118,7 @@ export default function LoginPage() {
         </form>
 
         <p className="mt-6 text-center text-xs leading-5 text-slate-500">
-          First time setting up the business? <a className="font-semibold text-cyan-700 hover:text-cyan-800" href="/setup">Create the initial Administrator account</a>.
+          First time setting up the business? <a className="font-semibold text-brand hover:text-brand-strong" href="/setup">Create the initial Administrator account</a>.
         </p>
       </section>
     </main>

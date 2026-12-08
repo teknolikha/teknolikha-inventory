@@ -59,7 +59,7 @@ export function LogsView() {
     {!current ? <p role="status">Loading activity…</p> : current.error ? <div role="alert">{current.error} <button className={button} onClick={() => refresh(v => v + 1)}>Retry</button></div> :
       <div className={panel}><div className="list-table-scroll relative overflow-x-auto"><table aria-label="Transaction log" className={table + " min-w-[660px]"}>
         <thead><tr>{["Date and time (PH)", "User", "Transaction type", "Details", "Amount"].map(label => <th key={label}>{label}</th>)}</tr></thead>
-        <tbody>{current.data?.rows.map(row => <tr key={row.id}><td>{dateTime.format(new Date(row.createdAt))}</td><td>{row.actorName}</td><td>{row.action}</td><td>{row.reference}</td><td className="whitespace-nowrap">{row.amount === null ? "—" : money(row.amount)}</td></tr>)}</tbody>
+        <tbody className="row-stagger">{current.data?.rows.map(row => <tr key={row.id}><td>{dateTime.format(new Date(row.createdAt))}</td><td>{row.actorName}</td><td>{row.action}</td><td>{row.reference}</td><td className="whitespace-nowrap">{row.amount === null ? "—" : money(row.amount)}</td></tr>)}</tbody>
       </table></div>{!current.data?.rows.length && <p className="p-4 text-sm">No transactions match these filters.</p>}</div>}
     <div className="flex items-center gap-3"><button className={button} disabled={!page} onClick={() => setPage(p => p - 1)}>Previous</button>
       <span className="text-sm">Page {page + 1}</span><button className={button} disabled={!current?.data?.more} onClick={() => setPage(p => p + 1)}>Next</button></div>

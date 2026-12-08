@@ -62,7 +62,7 @@ export function RewardsView({ data, busy, error, onRedeem }: {
       </select></label>
       <label>Points to redeem<input type="number" required min={100} step={100} max={limit} value={points} className={input} onChange={event => setPoints(event.target.value)} /></label>
       {bill && <p className="text-sm text-slate-600">Up to {limit} points can be applied to this invoice.</p>}
-      <button className="justify-self-start rounded-lg bg-neutral-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40" disabled={busy || amount < 100 || amount > limit || amount % 100 !== 0}>Apply rewards discount</button>
+      <button className="justify-self-start rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white disabled:opacity-40" disabled={busy || amount < 100 || amount > limit || amount % 100 !== 0}>Apply rewards discount</button>
     </form></EntryPopup>}
   </div>;
 }

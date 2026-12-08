@@ -70,7 +70,7 @@ function TemplateForm({ kind, organization, admin, busy, onSave }: Props & { kin
     </fieldset>
     <div className="flex flex-wrap gap-2">
       <button type="submit" value="preview" disabled={working || busy} className={button}>Preview sample PDF</button>
-      {admin && <><button type="submit" value="save" disabled={working || busy} className={button + " !border-neutral-900 !bg-neutral-900 text-white"}>Save template</button>
+      {admin && <><button type="submit" value="save" disabled={working || busy} className={button + " !border-brand !bg-brand text-white"}>Save template</button>
         <button type="button" disabled={working || busy} className={button} onClick={() => { setDefaults(defaultTemplate(kind)); setVersion(v => v + 1); setPreview(""); setStatus("Defaults loaded. Save to apply them."); }}>Restore defaults</button></>}
     </div>
     {status && <p role="status" className="text-sm">{status}</p>}
@@ -80,7 +80,7 @@ function TemplateForm({ kind, organization, admin, busy, onSave }: Props & { kin
 
 export function PdfTemplateSettings(props: Props) {
   const [kind, setKind] = useState<DocumentKind>("Invoice");
-  return <section className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200/70 sm:p-6 xl:col-span-2">
+  return <section className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-brand/12 sm:p-6 xl:col-span-2">
     <h2 className="font-bold text-slate-900">PDF template properties</h2>
     <p className="mt-1 text-sm text-slate-500">Choose a document to customize its PDF and print layout.</p>
     <div className="mt-4 inline-flex gap-1 rounded-xl bg-slate-100 p-1">{(["Invoice", "Quote"] as const).map(value =>
