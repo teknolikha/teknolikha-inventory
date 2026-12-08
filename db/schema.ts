@@ -1,4 +1,5 @@
 import {
+  jsonb,
   bigint,
   boolean,
   index,
@@ -263,11 +264,14 @@ export const archivedYears = pgTable("archived_years", {
   organizationId: text("organization_id").notNull(),
   year: integer("year").notNull(),
 }, t => [primaryKey({ columns: [t.organizationId, t.year] })]);
+import type { InboxMedia } from "../lib/inbox-attachments";
+
 export const messengerMessages = pgTable("messenger_messages", {
   id: text("id").primaryKey(),
   pageId: text("page_id").notNull(),
   contactId: text("contact_id").notNull(),
   body: text("body").notNull(),
+  media: jsonb("media").$type<InboxMedia>(),
   direction: text("direction").notNull(),
   state: text("state").notNull(),
   actorId: text("actor_id"),

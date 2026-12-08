@@ -1,11 +1,12 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { messengerFileUrl } from "./inbox-attachments";
 import { z } from "zod";
 
 export const pageIdentifier = /^\d{1,32}$/;
-export function configured() {
+export function canSendReplies() {
   return pageIdentifier.test(process.env.META_PAGE_ID ?? "") &&
     /^v\d{1,3}\.0$/.test(process.env.META_GRAPH_VERSION ?? "") &&
-    Boolean(process.env.META_APP_SECRET && process.env.META_PAGE_ACCESS_TOKEN && process.env.META_WEBHOOK_VERIFY_TOKEN);
+    Boolean(process.env.META_PAGE_ACCESS_TOKEN);
 }
 export function matchesSecret(a: string, b: string) {
   const x = Buffer.from(a), y = Buffer.from(b);
@@ -20,7 +21,7 @@ const eventSchema = z.object({
   timestamp: z.number().int().positive().max(8640000000000000),
   message: z.object({
     mid: z.string().min(1), text: z.string().optional(), is_echo: z.boolean().optional(),
-    attachments: z.array(z.object({ type: z.string() })).optional(),
+    attachments: z.array(z.object({ type: z.string(), name: z.string().nullish(), payload: z.object({ url: z.string().nullish() }).nullish() })).optional(),
   }),
 });
 const notification = z.object({
@@ -35,24 +36,42 @@ export function incoming(payload: unknown, page: string) {
     if (!result.success) return [];
     const { message, sender, recipient, timestamp } = result.data;
     if (message.is_echo || recipient.id !== page || sender.id === page) return [];
+    const files = message.attachments?.map(a => ({ type: a.type, name: a.name || (a.type === "image" ? "Photo" : "Attachment"), url: messengerFileUrl(a.payload?.url) }));
     const attachments = message.attachments?.map(a => "[" + a.type + " attachment]").join(" ");
     return [{ id: "meta:" + page + ":" + message.mid, pageId: page, contactId: sender.id,
       sentAt: new Date(Math.min(timestamp, Date.now())).toISOString(), body: [message.text, attachments].filter(Boolean).join("\n") || "[Messenger message]",
+      media: files?.length ? { files, messageId: message.mid } : null,
       direction: "in", state: "received" }];
   }));
 }
 export function replyAllowed(lastIncoming: string | undefined, now = Date.now()) {
   return !!lastIncoming && Date.parse(lastIncoming) > now - 86400000;
 }
-export async function sendManualReply(contact: string, text: string): Promise<"sent" | "failed" | "unknown"> {
+type SendResult = { state: "sent" | "failed" | "unknown"; messageId?: string };
+export async function sendManualReply(contact: string, text: string, file?: File): Promise<SendResult> {
+  const page = "https://graph.facebook.com/" + process.env.META_GRAPH_VERSION + "/" + process.env.META_PAGE_ID;
+  const headers = { Authorization: "Bearer " + process.env.META_PAGE_ACCESS_TOKEN };
+  let message: object = { text };
+  if (file) {
+    const type = /^image\/(jpeg|png|gif|webp)$/i.test(file.type) ? "image" : "file";
+    const form = new FormData();
+    form.set("message", JSON.stringify({ attachment: { type, payload: { is_reusable: true } } }));
+    form.set("filedata", file, file.name);
+    try {
+      const response = await fetch(page + "/message_attachments", { method: "POST", headers, body: form, signal: AbortSignal.timeout(30000) });
+      const uploaded = await response.json();
+      if (!response.ok || typeof uploaded.attachment_id !== "string") return { state: "failed" };
+      message = { attachment: { type, payload: { attachment_id: uploaded.attachment_id } } };
+    } catch { return { state: "failed" }; }
+  }
   try {
-    const result = await fetch("https://graph.facebook.com/" + process.env.META_GRAPH_VERSION + "/" + process.env.META_PAGE_ID + "/messages", {
-      method: "POST", headers: { Authorization: "Bearer " + process.env.META_PAGE_ACCESS_TOKEN, "Content-Type": "application/json" },
-      body: JSON.stringify({ messaging_type: "RESPONSE", recipient: { id: contact }, message: { text } }),
+    const response = await fetch(page + "/messages", {
+      method: "POST", headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({ messaging_type: "RESPONSE", recipient: { id: contact }, message }),
       signal: AbortSignal.timeout(15000), cache: "no-store",
     });
-    const data = await result.json();
-    if (result.ok && typeof data?.message_id === "string") return "sent";
-    return result.status >= 400 && result.status < 500 && data?.error ? "failed" : "unknown";
-  } catch { return "unknown"; }
+    const data = await response.json();
+    if (response.ok && typeof data?.message_id === "string") return { state: "sent", messageId: data.message_id };
+    return { state: response.status >= 400 && response.status < 500 && data?.error ? "failed" : "unknown" };
+  } catch { return { state: "unknown" }; }
 }

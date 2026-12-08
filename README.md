@@ -37,7 +37,7 @@ The production application is hosted on Vercel and uses a Neon Postgres database
 
 ## Facebook Page Inbox
 
-Admin and Staff open **Inbox**, select a Messenger contact, type a text reply and press **Send reply**. The conversation records who replied. Conversations start with incoming messages received after the Page subscription. This version shows attachment types, the latest 100 messages per conversation and text replies sent from this app. Messenger contacts are identified by their Page-scoped ID.
+Admin and Staff open **Inbox**, select a Messenger contact, type a text reply and press **Send reply**. The conversation records who replied. Conversations start with incoming messages received after the Page subscription. This version shows attachment types, the latest 100 messages per conversation and text replies sent from this app. The Inbox uses Messenger profile names when available and identifies other conversations by the last six digits of their Page-scoped ID. On localhost, set META_PAGE_ID to read the shared Inbox. Set META_GRAPH_VERSION and META_PAGE_ACCESS_TOKEN to look up names and reply. Keep the webhook pointed at production.
 
 ### Connect the TEKNOLIKHA Page
 
