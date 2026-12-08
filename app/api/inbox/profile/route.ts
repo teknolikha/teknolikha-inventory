@@ -1,11 +1,11 @@
 import { and, desc, eq, isNull, isNotNull } from "drizzle-orm";
 import { getDb } from "@/db";
 import { messengerMessages as messages } from "@/db/schema";
-import { activeMember } from "@/lib/inbox-member";
+import { activeInboxAdmin } from "@/lib/inbox-member";
 import { canSendReplies, pageIdentifier } from "@/lib/messenger";
 
 export async function GET(request: Request) {
-  if (!await activeMember()) return new Response(null, { status: 403 });
+  if (!await activeInboxAdmin()) return new Response(null, { status: 403 });
   const page = process.env.META_PAGE_ID, contact = new URL(request.url).searchParams.get("contact");
   if (!page || !contact || !pageIdentifier.test(contact)) return new Response(null, { status: 400 });
   const inbound = and(eq(messages.pageId, page), eq(messages.contactId, contact), eq(messages.direction, "in"));

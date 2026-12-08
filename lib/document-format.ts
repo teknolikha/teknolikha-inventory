@@ -1,7 +1,7 @@
 export type DiscountType = "none" | "percent" | "amount";
 
 export function pdfMoney(cents: number) {
-  return `PHP ${(Math.max(0, cents || 0) / 100).toLocaleString("en-PH", {
+  return `₱${(Math.max(0, cents || 0) / 100).toLocaleString("en-PH", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;

@@ -2,7 +2,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { legacyFiles, maxUploadSize } from "@/lib/inbox-attachments";
 import { z } from "zod";
-import { activeMember } from "@/lib/inbox-member";
+import { activeInboxAdmin } from "@/lib/inbox-member";
 import { getDb, withWriteTransaction } from "@/db";
 import { activityLogs, messengerMessages as m } from "@/db/schema";
 
@@ -17,7 +17,7 @@ async function lastIncoming(page: string, contact: string) {
   return row?.time;
 }
 export async function GET(request: Request) {
-  if (!await activeMember()) return error("Please sign in with an active team account.", 403);
+  if (!await activeInboxAdmin()) return error("An active administrator account is required to use Inbox.", 403);
   if (!pageIdentifier.test(process.env.META_PAGE_ID ?? "")) return Response.json({ configured: false });
   const page = process.env.META_PAGE_ID!, contact = new URL(request.url).searchParams.get("contact");
   const db = getDb();
@@ -38,8 +38,8 @@ export async function GET(request: Request) {
 const reply = z.object({ contact: z.string().regex(pageIdentifier), text: z.string().trim().min(1).max(2000), requestId: z.string().uuid() });
 export async function POST(request: Request) {
   if (request.headers.get("origin") !== new URL(request.url).origin) return error("Invalid request origin.", 403);
-  const actor = await activeMember();
-  if (!actor) return error("Please sign in with an active team account.", 403);
+  const actor = await activeInboxAdmin();
+  if (!actor) return error("An active administrator account is required to use Inbox.", 403);
   if (!canSendReplies()) return error("Facebook Page setup is required.", 503);
   let input: unknown;
   let file: File | undefined;

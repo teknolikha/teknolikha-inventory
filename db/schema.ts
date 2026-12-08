@@ -1,3 +1,4 @@
+import type { InvoiceColumn } from "../lib/invoice-columns";
 import {
   jsonb,
   bigint,
@@ -25,6 +26,8 @@ const updatedAt = timestamp("updated_at", {
   .notNull()
   .defaultNow();
 
+import type { PdfTemplates } from "../lib/pdf-template";
+
 export const organizations = pgTable("organizations", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
@@ -33,6 +36,7 @@ export const organizations = pgTable("organizations", {
   email: text("email").notNull().default(""),
   phone: text("phone").notNull().default(""),
   logoUrl: text("logo_url").notNull().default("/teknolikha-logo.svg"),
+  pdfTemplates: jsonb("pdf_templates").$type<PdfTemplates>().notNull().default({}),
   invoicePrefix: text("invoice_prefix").notNull().default("TKI-INV"),
   quotePrefix: text("quote_prefix").notNull().default("TKI-QT"),
   paymentInstructions: text("payment_instructions").notNull().default(""),
@@ -46,6 +50,7 @@ export const users = pgTable(
     id: text("id").primaryKey(),
     email: text("email").notNull(),
     name: text("name").notNull(),
+    invoiceColumns: jsonb("invoice_columns").$type<InvoiceColumn[]>(),
     passwordHash: text("password_hash").notNull(),
     role: text("role").notNull().default("staff"),
     status: text("status").notNull().default("active"),

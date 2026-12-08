@@ -1,12 +1,12 @@
 import { Client } from "@neondatabase/serverless";
-import { activeMember } from "@/lib/inbox-member";
+import { activeInboxAdmin } from "@/lib/inbox-member";
 import { pageIdentifier } from "@/lib/messenger";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 export async function GET(request: Request) {
-  if (!await activeMember()) return new Response(null, { status: 403 });
+  if (!await activeInboxAdmin()) return new Response(null, { status: 403 });
   const page = process.env.META_PAGE_ID;
   if (!pageIdentifier.test(page ?? "")) return new Response(null, { status: 503 });
   const url = new URL(process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL!);

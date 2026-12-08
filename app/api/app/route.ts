@@ -1,3 +1,5 @@
+import { validInvoiceColumns } from "@/lib/invoice-columns";
+import { templateSchema } from "@/lib/pdf-template";
 import { and, desc, eq, gte, lt, sql } from "drizzle-orm";
 import { auth } from "@/auth";
 import { changeOwnPassword, hashPassword, SetupError } from "@/lib/auth-users";
@@ -824,6 +826,24 @@ export async function POST(request: Request) {
           reference = await deleteExpenseCategory(data);
           event = "Delete expense category";
           break;
+        case "saveInvoiceColumns":
+          if (!validInvoiceColumns(data.columns)) throw new AppAccessError("Select one or more valid invoice columns.");
+          await getDb().update(users).set({ invoiceColumns: data.columns }).where(eq(users.id, member.id));
+          break;
+        case "savePdfTemplate": {
+          await requireAdmin(member);
+          const kind = data.kind;
+          const template = templateSchema.safeParse(data.template);
+          if ((kind !== "Invoice" && kind !== "Quote") || !template.success)
+            throw new AppAccessError("Invalid PDF template properties.");
+          await getDb().update(organizations).set({
+            pdfTemplates: sql`${organizations.pdfTemplates} || ${JSON.stringify({ [kind]: template.data })}::jsonb`,
+            updatedAt: new Date().toISOString(),
+          }).where(eq(organizations.id, ORGANIZATION_ID));
+          event = "Update PDF template";
+          reference = kind;
+          break;
+        }
         case "saveOrganization":
           await requireAdmin(member);
           await saveOrganization(data);

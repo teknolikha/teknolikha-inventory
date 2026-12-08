@@ -51,7 +51,7 @@ export type AppSnapshot = {
   payments: (typeof payments.$inferSelect)[];
   expenseCategories: (typeof expenseCategories.$inferSelect)[];
   expenses: (typeof expenses.$inferSelect)[];
-  users: AppMember[];
+  users: Omit<AppMember, "invoiceColumns">[];
 };
 
 export class AppAccessError extends Error {}
@@ -72,7 +72,7 @@ export function toCents(value: unknown) {
 export async function ensureMember(identity: AppIdentity): Promise<AppMember> {
   const db = getDb();
   const [member] = await db
-    .select(publicUserColumns)
+    .select({ ...publicUserColumns, invoiceColumns: users.invoiceColumns })
     .from(users)
     .where(eq(users.id, identity.userId))
     .limit(1);

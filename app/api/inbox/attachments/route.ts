@@ -1,12 +1,12 @@
 import { and, eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { messengerMessages as messages } from "@/db/schema";
-import { activeMember } from "@/lib/inbox-member";
+import { activeInboxAdmin } from "@/lib/inbox-member";
 import { legacyFiles, messengerFileUrl, type InboxFile } from "@/lib/inbox-attachments";
 import { canSendReplies } from "@/lib/messenger";
 
 export async function GET(request: Request) {
-  if (!await activeMember()) return new Response(null, { status: 403 });
+  if (!await activeInboxAdmin()) return new Response(null, { status: 403 });
   const id = new URL(request.url).searchParams.get("id"), page = process.env.META_PAGE_ID;
   if (!id || !page) return new Response(null, { status: 400 });
   const [row] = await getDb().select({ media: messages.media, body: messages.body, direction: messages.direction })
