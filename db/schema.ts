@@ -2,6 +2,7 @@ import type { InvoiceColumn } from "../lib/invoice-columns";
 import {
   jsonb,
   bigint,
+  doublePrecision,
   boolean,
   index,
   integer,
@@ -283,3 +284,22 @@ export const messengerMessages = pgTable("messenger_messages", {
   actorName: text("actor_name"),
   sentAt: timestamp("sent_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
 }, t => [index("messenger_thread_time").on(t.pageId, t.contactId, t.sentAt)]);
+
+export const inventoryItems = pgTable("inventory_items", {
+  id: text("id").primaryKey(),
+  organizationId: text("organization_id").notNull(),
+  name: text("name").notNull(),
+  category: text("category").notNull().default(""),
+  unit: text("unit").notNull().default("pcs"),
+  quantity: doublePrecision("quantity").notNull().default(0),
+  lowStock: doublePrecision("low_stock").notNull().default(0),
+});
+
+export const inventoryMovements = pgTable("inventory_movements", {
+  id: text("id").primaryKey(),
+  itemId: text("item_id").notNull().references(() => inventoryItems.id, { onDelete: "cascade" }),
+  change: doublePrecision("change").notNull(),
+  note: text("note").notNull().default(""),
+  actorName: text("actor_name").notNull(),
+  createdAt,
+});

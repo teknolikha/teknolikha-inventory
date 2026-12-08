@@ -10,7 +10,7 @@ type Customer = Pick<AppSnapshot["customers"][number], "name" | "contactName" | 
 
 export function buildDocumentPdf(
   type: "Quote" | "Invoice",
-  document: { number: string; date: string; dueDate?: string; subject: string; terms: string; subtotal: number; discountType: string; discountValue: number; total: number; rewardDiscount?: number; paidAmount?: number },
+  document: { number: string; date: string; dueDate?: string; subject: string; terms: string; subtotal: number; discountType: string; discountValue: number; total: number; rewardDiscount?: number; paidAmount?: number; status?: string; pickupDate?: string | null; payments?: { paymentDate: string; method: string; amount: number }[] },
   organization: AppSnapshot["organization"],
   customer: Customer | undefined,
   lines: { itemName: string; description: string; quantity: number; unit: string; unitPrice: number; amount: number }[],
@@ -44,6 +44,8 @@ export function buildDocumentPdf(
         cellPadding: { left: hasLogo ? 17 : 0.8, right: 1, top: 1, bottom: 1 } } },
        { content: type.toUpperCase(), styles: { ...label, fontSize: template.size + 6, valign: "middle" } }],
       [organizationText, document.number],
+      ...(type === "Invoice" ? [["", { content: document.status === "void" ? "VOID" : (document.paidAmount ?? 0) >= document.total ? "PAID" : document.paidAmount ? "PARTIALLY PAID" : "UNPAID",
+        styles: { ...label, fontSize: template.size + 4 } }]] : []),
     ],
     columnStyles: { 0: { cellWidth: brandWidth }, 1: { halign: "right" } },
     didDrawCell: ({ row, column, cell }) => {
@@ -54,7 +56,8 @@ export function buildDocumentPdf(
   pdf.setDrawColor(190);
   pdf.line(margin.left, dividerY, pageWidth - margin.right, dividerY);
 
-  const details = [`Date: ${displayDate(document.date)}`, ...(document.dueDate ? [`Due date: ${displayDate(document.dueDate)}`] : []), `Subject: ${document.subject || "—"}`];
+  const details = [`Date: ${displayDate(document.date)}`, ...(document.dueDate ? [`Due date: ${displayDate(document.dueDate)}`] : []), ...(document.subject ? [`Subject: ${document.subject}`] : [])];
+  if (document.pickupDate) details.unshift(`PICKUP DATE: ${displayDate(document.pickupDate)}`);
   autoTable(pdf, {
     startY: dividerY + 5, margin, theme: "plain",
     head: [["BILL TO", "DOCUMENT DETAILS"]],
@@ -125,12 +128,33 @@ export function buildDocumentPdf(
         hook.cell.styles.fontStyle = "bold";
         hook.cell.styles.textColor = template.labelColor;
       }
+      if (totalsRows[hook.row.index][0] === "Balance due") hook.cell.styles.fontSize = template.size + 4;
     },
   });
 
   y = (pdf as typeof pdf & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y;
+  if (type === "Invoice" && document.paidAmount) {
+    const paid = document.payments ?? [];
+    // Staff only receive their own payment records, so show any remainder as one line.
+    const other = document.paidAmount - paid.reduce((sum, p) => sum + p.amount, 0);
+    autoTable(pdf, {
+      startY: y + 6, margin, theme: "plain", styles: { ...base, cellPadding: 0.8 }, headStyles: label,
+      head: [["PAYMENT DATE", "METHOD", "AMOUNT"]],
+      body: [
+        ...[...paid].sort((a, b) => a.paymentDate.localeCompare(b.paymentDate)).map(p => [displayDate(p.paymentDate), p.method, pdfMoney(p.amount)]),
+        ...(other > 0 ? [["-", "Other payments", pdfMoney(other)]] : []),
+      ],
+      didParseCell: ({ section, column, cell }) => {
+        if (column.index === 2) {
+          cell.styles.halign = "right";
+          if (section === "body") cell.styles.font = currencyFont;
+        }
+      },
+    });
+    y = end();
+  }
   const sections = [
-    ["TERMS & CONDITIONS", document.terms || "No additional terms."],
+    ...(document.terms ? [["TERMS & CONDITIONS", document.terms]] : []),
     ...(organization.paymentInstructions ? [["PAYMENT INSTRUCTIONS", organization.paymentInstructions]] : []),
   ];
   for (const [heading, content] of sections) {
@@ -140,6 +164,12 @@ export function buildDocumentPdf(
 
     });
     y = (pdf as typeof pdf & { lastAutoTable: { finalY: number } }).lastAutoTable.finalY;
+  }
+  if (type === "Invoice" && document.status !== "void") {
+    autoTable(pdf, {
+      startY: y + 12, margin, theme: "plain", styles: base, pageBreak: "avoid",
+      body: [["______________________\nReceived by (name and signature)", "______________________\nDate received"]],
+    });
   }
   pdf.setProperties({ title: `${type} ${document.number}` });
   return pdf;

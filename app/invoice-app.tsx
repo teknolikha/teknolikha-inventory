@@ -43,9 +43,11 @@ import { RewardsView } from "./rewards-view";
 import { loadDocumentLogo, showPrintablePdf } from "../lib/document-print";
 
 import { PdfTemplateSettings } from "./pdf-template-settings";
+import { PaymentsView } from "./payments-view";
+import { InventoryView } from "./inventory-view";
 import type { PdfTemplate, DocumentKind } from "../lib/pdf-template";
 import { InboxView } from "./inbox-view";
-type View =
+type View = "payments" | "inventory"
   | "inbox"
   | "reports"
   | "logs"
@@ -267,8 +269,8 @@ export default function InvoiceApp({ initialData }: { initialData: AppSnapshot }
         ...line,
         ...unpackDescription(line, line.itemId ? itemById.get(line.itemId)?.name : undefined),
       }));
-      const pdf = buildDocumentPdf(type, { ...record, date: isInvoice ? record.invoiceDate : record.quoteDate },
-        data.organization, customerById.get(record.customerId), lines, logo);
+      const pdf = buildDocumentPdf(type, { ...record, date: isInvoice ? record.invoiceDate : record.quoteDate, payments: data.payments.filter(p => isInvoice && p.invoiceId === record.id) },
+          data.organization, customerById.get(record.customerId), lines, logo);
       if (popup) showPrintablePdf(popup, pdf.output("blob"), type + " " + record.number);
       else pdf.save(type.toLowerCase() + "-" + record.number + ".pdf");
     } catch {
@@ -284,6 +286,8 @@ export default function InvoiceApp({ initialData }: { initialData: AppSnapshot }
     { value: "items", label: "Items", icon: Package },
     { value: "quotes", label: "Quotes", icon: FileText },
     { value: "invoices", label: "Invoices", icon: ReceiptText },
+    { value: "payments", label: "Payments", icon: CircleDollarSign },
+    { value: "inventory", label: "Inventory", icon: Package },
     { value: "rewards", label: "Rewards", icon: Gift },
     { value: "expenses", label: "Expenses", icon: WalletCards },
     ...(data.member.role === "admin" ? [{ value: "logs" as const, label: "Logs", icon: History }, { value: "reports" as const, label: "Reports", icon: ChartColumn }] : []),
@@ -299,6 +303,8 @@ export default function InvoiceApp({ initialData }: { initialData: AppSnapshot }
     invoices: { eyebrow: "Accounts receivable", title: "Invoices", description: "Track every invoice and the payments received against it." },
     rewards: { eyebrow: "Customer loyalty", title: "Rewards", description: "Earn 1 point per ₱100 paid. Redeem 100 points for ₱100 off an invoice." },
     expenses: { eyebrow: "Money out", title: "Expenses", description: "Record operational costs and manage expense categories." },
+    payments: { eyebrow: "Money in", title: "Payments", description: "Check payments received by date and method." },
+    inventory: { eyebrow: "Stock", title: "Inventory", description: "Track materials and see what is running low." },
     logs: { eyebrow: "Activity", title: "Logs", description: "Review transactions recorded by your team." },
     reports: { eyebrow: "Business overview", title: "Reports", description: "Compare item sales, expenses and customer purchases." },
     settings: { eyebrow: "Workspace", title: "Settings", description: "View your organization profile and manage your account." },
@@ -368,6 +374,8 @@ export default function InvoiceApp({ initialData }: { initialData: AppSnapshot }
             onStage={(invoice, stage) => mutate("updateOrderProgress", { id: invoice.id, previous: invoice.orderProgress, stage }, "Order progress updated")} onMarkSent={(id) => mutate("markInvoiceSent", { id }, "Invoice marked as sent")} onDuplicate={(copyId) => setModal({ kind: "invoice", copyId })} onHistory={openHistory} invoices={data.invoices} customers={customerById} onAdd={() => setModal({ kind: "invoice" })} onEdit={(id) => setModal({ kind: "invoice", id })} onDelete={(id) => mutate("deleteInvoice", { id }, "Draft invoice deleted")} onVoid={(id) => mutate("voidInvoice", { id }, "Invoice voided")} onPayment={(id) => setModal({ kind: "payment", invoiceId: id })} onPrint={(id) => { const invoice = data.invoices.find((entry) => entry.id === id); if (invoice) void outputDocument(invoice, "print"); }} onDownload={(id) => { const invoice = data.invoices.find((entry) => entry.id === id); if (invoice) void outputDocument(invoice, "download"); }} /> : null}
           {view === "rewards" && <RewardsView error={error} data={data} busy={busy} onRedeem={(payload) => mutate("redeemRewards", payload, "Rewards applied to invoice")} />}
           {view === "expenses" ? <ExpensesView team={data.member.role === "admin" ? data.users : undefined} expenses={data.expenses} categories={categoryById} onAdd={() => setModal({ kind: "expense" })} onEdit={(id) => setModal({ kind: "expense", id })} onDelete={(id) => mutate("deleteExpense", { id }, "Expense deleted")} /> : null}
+          {view === "payments" && <PaymentsView data={data} />}
+          {view === "inventory" && <InventoryView admin={data.member.role === "admin"} />}
           {view === "logs" && data.member.role === "admin" && <LogsView />}
           {view === "reports" && data.member.role === "admin" && <ReportsView data={data} />}
           {view === "settings" ? <SettingsView onSaveTemplate={(kind, template) => mutate("savePdfTemplate", { kind, template }, kind + " template saved")} passwordError={error} data={data} busy={busy} onChangePassword={(payload) => mutate("changePassword", payload, "Password changed")} onSaveOrganization={(payload) => mutate("saveOrganization", payload, "Organization profile updated")} onSaveCategory={(payload) => mutate("saveExpenseCategory", payload, "Expense category saved")} onDeleteCategory={(id) => mutate("deleteExpenseCategory", { id }, "Expense category deleted")} onUser={() => setModal({ kind: "user" })} onUpdateUser={(id) => setModal({ kind: "user", id })} /> : null}
