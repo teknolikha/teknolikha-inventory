@@ -13,23 +13,31 @@ const primary = "rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white 
 const when = new Intl.DateTimeFormat("en-PH", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Manila" });
 const isLow = (s: Stock) => s.quantity <= s.lowStock;
 
+type InventoryData = { items: Stock[]; movements: Movement[] };
+async function callInventory(init: RequestInit): Promise<InventoryData> {
+  const res = await fetch("/api/inventory", init);
+  const result = await res.json();
+  if (!res.ok) throw new Error(result.error || "Unable to load inventory.");
+  return result;
+}
+
 export function InventoryView({ admin }: { admin: boolean }) {
-  const [data, setData] = useState<{ items: Stock[]; movements: Movement[] }>();
+  const [data, setData] = useState<InventoryData>();
   const [error, setError] = useState("");
   const [popup, setPopup] = useState<Popup>(null);
   const [busy, setBusy] = useState(false);
   const [search, setSearch] = useState("");
   const [lowOnly, setLowOnly] = useState(false);
 
-  async function request(body?: Record<string, unknown>) {
-    const res = await fetch("/api/inventory", body
-      ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }
-      : { cache: "no-store" });
-    const result = await res.json();
-    if (!res.ok) throw new Error(result.error || "Unable to load inventory.");
-    setData(result);
+  async function request(body: Record<string, unknown>) {
+    setData(await callInventory({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }));
   }
-  useEffect(() => { request().catch(e => setError(e.message)); }, []);
+  useEffect(() => {
+    const controller = new AbortController();
+    callInventory({ cache: "no-store", signal: controller.signal })
+      .then(setData, (e: Error) => { if (!controller.signal.aborted) setError(e.message); });
+    return () => controller.abort();
+  }, []);
 
   async function save(event: FormEvent<HTMLFormElement>, extra: Record<string, unknown>) {
     event.preventDefault();
