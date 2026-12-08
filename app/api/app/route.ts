@@ -1,6 +1,6 @@
 import { validInvoiceColumns } from "@/lib/invoice-columns";
 import { templateSchema } from "@/lib/pdf-template";
-import { and, desc, eq, gte, lt, sql } from "drizzle-orm";
+import { and, desc, eq, gte, ilike, lt, sql } from "drizzle-orm";
 import { auth } from "@/auth";
 import { changeOwnPassword, hashPassword, SetupError } from "@/lib/auth-users";
 import { packDescription, pieceUnit } from "@/lib/document-lines";
@@ -312,7 +312,7 @@ async function deleteQuote(data: RecordInput) {
 async function convertQuote(data: RecordInput, memberId: string) {
   const db = getDb();
   const quote = await ownQuote(required(data.id, "Quote"));
-  if (quote.status !== "approved") throw new AppAccessError("Mark the quote approved before converting it.");
+  if (quote.status === "declined") throw new AppAccessError("A declined quote cannot be converted.");
   if (quote.convertedInvoiceId) throw new AppAccessError("This quote has already been converted into an invoice.");
 
   const sourceLines = await db.select().from(quoteItems).where(eq(quoteItems.quoteId, quote.id));
@@ -331,7 +331,7 @@ async function convertQuote(data: RecordInput, memberId: string) {
     dueDate,
     subject: quote.subject,
     terms: quote.terms,
-    status: "draft",
+    status: "sent",
     subtotal: quote.subtotal,
     discountType: quote.discountType,
     discountValue: quote.discountValue,
@@ -640,6 +640,7 @@ export async function GET(request?: Request) {
       const page = Math.max(0, Math.min(1000000, Math.floor(Number(query.get("page")) || 0)));
       const actor = query.get("actor"), action = query.get("action");
       const from = query.get("from"), to = query.get("to");
+      const search = (query.get("q") || "").trim().slice(0, 60).replace(/[\\%_]/g, "\\$&");
       if ([from, to].some(v => v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) || (from && to && from > to)) {
         throw new AppAccessError("Choose a valid date range.");
       }
@@ -648,6 +649,7 @@ export async function GET(request?: Request) {
       const [rows, types, actors] = await Promise.all([
         db.select().from(activityLogs).where(and(org, actor ? eq(activityLogs.actorId, actor) : undefined,
           action ? eq(activityLogs.action, action) : undefined,
+          search ? ilike(activityLogs.reference, `%${search}%`) : undefined,
           from ? gte(activityLogs.createdAt, from + "T00:00:00+08:00") : undefined,
           to ? lt(activityLogs.createdAt, sql`${to + "T00:00:00+08:00"}::timestamptz + interval '24 hours'`) : undefined))
           .orderBy(desc(activityLogs.createdAt), desc(activityLogs.id)).limit(51).offset(page * 50),

@@ -23,7 +23,7 @@ type LogPage = {
   more: boolean;
 };
 export function LogsView() {
-  const [filters, setFilters] = useState({ from: "", to: "", actor: "", action: "" });
+  const [filters, setFilters] = useState({ from: "", to: "", actor: "", action: "", q: "" });
   const [page, setPage] = useState(0);
   const [version, refresh] = useState(0);
   const [result, setResult] = useState<{ key: string; data?: LogPage; error?: string }>();
@@ -54,6 +54,7 @@ export function LogsView() {
       <label>Transaction type<select className={field} value={filters.action} onChange={e => change("action", e.target.value)}>
         <option value="">All types</option>{options.types.map(t => <option key={t.action}>{t.action}</option>)}</select></label>
       <Dates {...filters} change={change} />
+      <label>Invoice or reference number<input type="search" className={field} maxLength={60} value={filters.q} onChange={e => change("q", e.target.value)} /></label>
     </div>
     {!current ? <p role="status">Loading activity…</p> : current.error ? <div role="alert">{current.error} <button className={button} onClick={() => refresh(v => v + 1)}>Retry</button></div> :
       <div className={panel}><div className="list-table-scroll relative overflow-x-auto"><table aria-label="Transaction log" className={table + " min-w-[660px]"}>
@@ -70,12 +71,36 @@ export function ReportsView({ data }: { data: AppSnapshot }) {
   const [itemOrder, setItemOrder] = useState("sales");
   const report = useMemo(() => purchaseReport(data, range.from, range.to), [data, range]);
   const itemRows = itemOrder === "sales" ? report.items : [...report.items].sort((a, b) => b.quantity - a.quantity || b.amount - a.amount);
+  const within = (date: string) => (!range.from || date >= range.from) && (!range.to || date <= range.to);
+  const sales = data.invoices.filter(i => !["void", "draft"].includes(i.status) && within(i.invoiceDate)).reduce((sum, i) => sum + i.total, 0);
+  const spent = data.expenses.filter(e => within(e.expenseDate)).reduce((sum, e) => sum + e.amount, 0);
+  function month(offset: number) {
+    const [y, m] = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Manila" }).split("-").map(Number);
+    const iso = (d: number) => new Date(d).toISOString().slice(0, 10);
+    setRange({ from: iso(Date.UTC(y, m - 1 + offset, 1)), to: iso(Date.UTC(y, m + offset, 0)) });
+  }
+  function exportCsv() {
+    // Prefix text that a spreadsheet would run as a formula.
+    const cell = (v: string | number) => '"' + String(v).replace(/^(?=[=+@-])(?!-?\d)/, "'").replace(/"/g, '""') + '"';
+    const rows: (string | number)[][] = [["Period", range.from || "start", range.to || "today"], ["Sales", sales / 100], ["Expenses", spent / 100], ["Profit", (sales - spent) / 100]];
+    for (const [title, list] of [["Items", itemRows], ["Expense categories", report.expenses], ["Customers", report.customers]] as const) {
+      rows.push([], [title, "Quantity", "Amount"], ...list.map(r => [r.name, r.quantity, r.amount / 100]));
+    }
+    const url = URL.createObjectURL(new Blob(["\ufeff" + rows.map(r => r.map(cell).join(",")).join("\r\n")], { type: "text/csv" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "teknolikha-report.csv";
+    link.click();
+    URL.revokeObjectURL(url);
+  }
   return <div className="space-y-5">
+    <div className="flex flex-wrap gap-2"><button className={button} onClick={() => month(0)}>This month</button><button className={button} onClick={() => month(-1)}>Last month</button><button className={button} onClick={() => setRange({ from: "", to: "" })}>All time</button><button className={button} onClick={exportCsv}>Export for Excel (CSV)</button></div>
     <div className="grid max-w-md grid-cols-2 gap-3 text-sm"><Dates {...range} change={(k,v) => setRange(r => ({ ...r, [k]: v }))} /></div>
     {range.from && range.to && range.from > range.to ? <p role="alert">Choose an end date on or after the start date.</p> : <>
+    <section className={panel + " p-4"}><h2 className="font-bold">Profit summary</h2><p className="mt-1 text-xs text-slate-600">Issued invoices minus recorded expenses. Drafts are not counted.</p>
+      <div className="mt-3 grid grid-cols-3 gap-3 text-sm">{[["Sales", sales], ["Expenses", spent], ["Profit", sales - spent]].map(([label, value]) => <div key={label}><p className="text-slate-500">{label}</p><p className="break-words text-lg font-bold">{money(Number(value))}</p></div>)}</div></section>
     {[
       { title: "Best-selling items", note: "Issued invoice lines, before invoice discounts.", rows: itemRows, name: "Item", count: "Quantity sold", total: "Sales" },
-      { title: "Sales by order source", note: "Issued invoice totals after discounts, grouped by order source.", rows: report.sources, name: "Source", count: "Invoices", total: "Sales" },
       { title: "Expenses by category", note: "Recorded expenses, highest spend first.", rows: report.expenses, name: "Category", count: "Transactions", total: "Spent" },
       { title: "Customers by purchases", note: "Issued invoice totals after discounts, including unpaid balances.", rows: report.customers, name: "Customer", count: "Invoices", total: "Purchases" },
     ].map(section => <section key={section.title} className={panel}>

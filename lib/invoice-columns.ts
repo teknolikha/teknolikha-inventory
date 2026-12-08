@@ -1,6 +1,6 @@
 export const invoiceColumns = [
   ["invoiceDate", "Date"], ["number", "Invoice #"], ["customer", "Customer name"],
-  ["status", "Status"], ["orderProgress", "Order progress"], ["pickupDate", "Pickup date"], ["orderSource", "Order source"], ["dueDate", "Due date"], ["total", "Invoice amount"], ["balance", "Balance"],
+  ["status", "Status"], ["orderProgress", "Order progress"], ["pickupDate", "Pickup date"], ["dueDate", "Due date"], ["total", "Invoice amount"], ["balance", "Balance"],
 ] as const;
 export type InvoiceColumn = typeof invoiceColumns[number][0];
 

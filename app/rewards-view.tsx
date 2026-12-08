@@ -28,7 +28,9 @@ export function RewardsView({ data, busy, error, onRedeem }: {
   const limit = customer?.rewardsActive && bill
     ? Math.floor(Math.min(balance(customer), (bill.total - bill.paidAmount) / 100) / 100) * 100 : 0;
   const amount = Number(points);
+  const redeemed = data.invoices.filter(i => i.rewardDiscount > 0);
   return <div className="space-y-5">
+    <p className="rounded-xl bg-sky-50 p-4 text-sm text-sky-900">Active members earn 1 point for every ₱100 paid. 1 point is worth ₱1, redeemed in blocks of 100 on an issued invoice.</p>
     {!members.length ? <p className="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-600">Activate Rewards in a customer’s profile to start earning points.</p> :
       <ListTable swipeable label="Customer rewards" rows={members} columns={[
         { label: "Customer name", value: c => c.name },
@@ -38,6 +40,12 @@ export function RewardsView({ data, busy, error, onRedeem }: {
       ]} actions={member => <button disabled={!member.rewardsActive} onClick={() => {
         setCustomerId(member.id); setInvoiceId(""); setPoints("100"); setFailed(false);
       }} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold disabled:opacity-40">Redeem points</button>} />}
+    {redeemed.length > 0 && <section className="rounded-xl border border-slate-200 bg-white p-4">
+      <h2 className="font-bold">Redemption history</h2>
+      <ul className="divide-y divide-slate-100">{redeemed.map(i => <li key={i.id} className="flex justify-between gap-3 py-2 text-sm">
+        <span>{data.customers.find(c => c.id === i.customerId)?.name ?? "Deleted customer"} · {i.number}</span><strong>{money(i.rewardDiscount)}</strong>
+      </li>)}</ul>
+    </section>}
     {customer && <EntryPopup title={`Redeem points · ${customer.name}`} busy={busy} onClose={() => setCustomerId("")}>
     <form className="grid gap-4" onSubmit={async event => {
       event.preventDefault();
