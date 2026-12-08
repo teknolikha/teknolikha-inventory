@@ -10,7 +10,6 @@ import {
   Check,
   ChevronRight,
   CircleDollarSign,
-  Mail,
   ClipboardList,
   ChartColumn,
   History,
@@ -46,9 +45,7 @@ import { PdfTemplateSettings } from "./pdf-template-settings";
 import { PaymentsView } from "./payments-view";
 import { InventoryView } from "./inventory-view";
 import { savedTemplate, type PdfTemplate, type DocumentKind } from "../lib/pdf-template";
-import { InboxView } from "./inbox-view";
 type View = "payments" | "inventory"
-  | "inbox"
   | "reports"
   | "logs"
   | "dashboard"
@@ -281,7 +278,6 @@ export default function InvoiceApp({ initialData }: { initialData: AppSnapshot }
 
   const nav: { value: View; label: string; icon: typeof LayoutDashboard }[] = [
     { value: "dashboard", label: "Dashboard", icon: LayoutDashboard },
-    ...(data.member.role === "admin" ? [{ value: "inbox" as const, label: "Inbox", icon: Mail }] : []),
     { value: "customers", label: "Customers", icon: Users },
     { value: "items", label: "Items", icon: Package },
     { value: "quotes", label: "Quotes", icon: FileText },
@@ -296,7 +292,6 @@ export default function InvoiceApp({ initialData }: { initialData: AppSnapshot }
 
   const pageTitle: Record<View, { eyebrow: string; title: string; description: string }> = {
     dashboard: { eyebrow: "Business overview", title: "Dashboard", description: "See what is moving across Teknolikha." },
-    inbox: { eyebrow: "Facebook Messenger", title: "Inbox", description: "Read customer messages and reply as TEKNOLIKHA." },
     customers: { eyebrow: "Directory", title: "Customers", description: "Keep customer and company details ready for every document." },
     items: { eyebrow: "Catalog", title: "Items & services", description: "Build clean, reusable line items for quotes and invoices." },
     quotes: { eyebrow: "Sales pipeline", title: "Quotes", description: "Create a quote, mark it approved, then turn it into an invoice." },
@@ -365,7 +360,6 @@ export default function InvoiceApp({ initialData }: { initialData: AppSnapshot }
           {error ? <div className="mb-5 flex animate-in fade-in slide-in-from-top-2 duration-300 items-start justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-800"><span>{error}</span><button onClick={() => setError(null)} aria-label="Dismiss"><X size={16} /></button></div> : null}
           <div key={view} className="view-enter">
           {view !== "dashboard" ? <div className="mb-7"><p className="text-xs font-bold uppercase tracking-[0.13em] text-brand">{activeTitle.eyebrow}</p><h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">{activeTitle.title}</h1><p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">{activeTitle.description}</p></div> : null}
-          {view === "inbox" && data.member.role === "admin" && <InboxView />}
           {view === "dashboard" ? <Dashboard data={data} period={period} setPeriod={setPeriod} setView={view => { setFocus(null); chooseView(view); }} onFocus={(label, ids) => { chooseView("invoices"); setFocus({ label, ids }); }} onNewOrder={() => setModal({ kind: "invoice" })} onNewExpense={() => setModal({ kind: "expense" })} /> : null}
           {view === "customers" ? <CustomersView invoices={data.invoices} customers={data.customers.filter(customer => customer.id !== WALK_IN_ID)} onAdd={() => setModal({ kind: "customer" })} onEdit={(id) => setModal({ kind: "customer", id })} onDelete={(id) => mutate("deleteCustomer", { id }, "Customer deleted")} /> : null}
           {view === "items" ? <ItemsView items={data.items} onAdd={() => setModal({ kind: "item" })} onEdit={(id) => setModal({ kind: "item", id })} onDelete={(id) => mutate("deleteItem", { id }, "Item deleted")} /> : null}
