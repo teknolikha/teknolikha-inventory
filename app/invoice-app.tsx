@@ -8,7 +8,6 @@ import { DropdownMenu } from "radix-ui";
 import {
   ArrowRight,
   Check,
-  ChevronRight,
   CircleDollarSign,
   ClipboardList,
   ChartColumn,
@@ -320,7 +319,7 @@ export default function InvoiceApp({ initialData }: { initialData: AppSnapshot }
   return (
     <div className={`min-h-screen bg-transparent text-slate-900 ${["invoices", "items", "rewards", "expenses"].includes(view) ? "w-full min-w-0 overflow-x-clip" : ""}`}>
       {mobileOpen ? <button className="fixed inset-0 z-30 bg-slate-950/25 lg:hidden" aria-label="Close navigation" onClick={() => setMobileOpen(false)} /> : null}
-      <aside className={`fixed inset-y-0 left-0 z-40 overflow-y-auto flex w-[272px] flex-col bg-night px-4 py-5 text-slate-200 transition-transform lg:translate-x-0 ${mobileOpen ? "translate-x-0" : "-translate-x-full"}`}>
+      <aside className={`fixed inset-y-0 left-0 z-40 overflow-y-auto flex w-[272px] flex-col bg-linear-to-b from-brand-strong to-brand-purple px-4 py-5 text-white transition-transform lg:translate-x-0 ${mobileOpen ? "translate-x-0" : "-translate-x-full"}`}>
         <div className="flex items-center gap-3 px-3">
           <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-white shadow-lg shadow-black/10">
             <img src="/teknolikha-logo.svg" alt="Teknolikha" className="h-7 w-8 object-contain" />
@@ -329,24 +328,24 @@ export default function InvoiceApp({ initialData }: { initialData: AppSnapshot }
             <p className="text-[10px] font-bold uppercase tracking-[0.17em] text-brand-soft">Teknolikha</p>
             <p className="mt-0.5 text-sm font-semibold text-white">Invoice Center</p>
           </div>
-          <button onClick={() => setMobileOpen(false)} className="ml-auto p-2 text-slate-400 lg:hidden" aria-label="Close navigation"><X size={18} /></button>
+          <button onClick={() => setMobileOpen(false)} className="ml-auto p-2 text-white/70 lg:hidden" aria-label="Close navigation"><X size={18} /></button>
         </div>
         <nav className="mt-9 space-y-1" aria-label="Main navigation">
           {nav.map((entry) => {
             const Icon = entry.icon;
             const selected = view === entry.value;
-            return <button key={entry.value} onClick={() => chooseView(entry.value)} className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-medium transition ${selected ? "bg-linear-110 from-brand-2 to-brand-purple text-white shadow-lg shadow-brand/30" : "text-slate-300 hover:bg-night-2 hover:text-white"}`}>
+            return <button key={entry.value} onClick={() => chooseView(entry.value)} className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-medium transition ${selected ? "bg-night text-white shadow-lg shadow-night/40" : "text-white/85 hover:bg-white/15 hover:text-white"}`}>
               <Icon size={18} strokeWidth={selected ? 2.4 : 1.9} />
               {entry.label}
             </button>;
           })}
         </nav>
-        <div className="mt-auto rounded-2xl border border-white/10 bg-white/5 p-3.5">
+        <div className="mt-auto rounded-2xl border border-white/20 bg-white/10 p-3.5">
           <div className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-full bg-brand-soft text-xs font-black text-night">{data.member.name.slice(0, 1).toUpperCase()}</div>
-            <div className="min-w-0"><p className="truncate text-sm font-semibold text-white">{data.member.name}</p><p className="text-xs capitalize text-slate-400">{data.member.role}</p></div>
+            <div className="min-w-0"><p className="truncate text-sm font-semibold text-white">{data.member.name}</p><p className="text-xs capitalize text-white/70">{data.member.role}</p></div>
           </div>
-          <button onClick={() => void signOut({ redirectTo: "/login" })} className="mt-3 flex items-center gap-2 px-1 text-xs font-medium text-slate-400 transition hover:text-white">Sign out <ArrowRight size={13} /></button>
+          <button onClick={() => void signOut({ redirectTo: "/login" })} className="mt-3 flex items-center gap-2 px-1 text-xs font-medium text-white/70 transition hover:text-white">Sign out <ArrowRight size={13} /></button>
         </div>
       </aside>
 
@@ -378,7 +377,9 @@ export default function InvoiceApp({ initialData }: { initialData: AppSnapshot }
           {view === "expenses" ? <ExpensesView team={data.member.role === "admin" ? data.users : undefined} expenses={data.expenses} categories={categoryById} onAdd={() => setModal({ kind: "expense" })} onEdit={(id) => setModal({ kind: "expense", id })} onDelete={(id) => mutate("deleteExpense", { id }, "Expense deleted")} /> : null}
           {view === "payments" && <PaymentsView data={data} />}
           {view === "inventory" && <InventoryView admin={data.member.role === "admin"} />}
-          {view === "jobOrders" && <JobOrdersView admin={data.member.role === "admin"} customers={data.customers} organization={data.organization} />}
+          {view === "jobOrders" && <JobOrdersView admin={data.member.role === "admin"} customers={data.customers} organization={data.organization}
+            customerError={error} renderCustomerForm={(onSave, saving) => <CustomerForm busy={saving} onSave={onSave} />}
+            createCustomer={(payload) => new Promise<string | null>((resolve) => { void createEntry("customer", payload, (_snapshot, id) => resolve(id)).then((saved) => { if (!saved) resolve(null); }); })} />}
           {view === "logs" && data.member.role === "admin" && <LogsView />}
           {view === "reports" && data.member.role === "admin" && <ReportsView data={data} />}
           {view === "settings" ? <SettingsView onSaveTemplate={(kind, template) => mutate("savePdfTemplate", { kind, template }, kind + " template saved")} passwordError={error} data={data} busy={busy} onChangePassword={(payload) => mutate("changePassword", payload, "Password changed")} onSaveOrganization={(payload) => mutate("saveOrganization", payload, "Organization profile updated")} onSaveCategory={(payload) => mutate("saveExpenseCategory", payload, "Expense category saved")} onDeleteCategory={(id) => mutate("deleteExpenseCategory", { id }, "Expense category deleted")} onUser={() => setModal({ kind: "user" })} onUpdateUser={(id) => setModal({ kind: "user", id })} /> : null}
@@ -404,7 +405,8 @@ export default function InvoiceApp({ initialData }: { initialData: AppSnapshot }
         </Modal>
       )}
       {modal?.kind === "payment" ? <Modal title="Record payment" onClose={() => setModal(null)}><PaymentForm invoice={data.invoices.find((entry) => entry.id === modal.invoiceId)!} customer={customerById.get(data.invoices.find((entry) => entry.id === modal.invoiceId)?.customerId || "")} busy={busy} onSave={(payload) => mutate("recordPayment", payload, "Payment recorded")} /></Modal> : null}
-      {modal?.kind === "expense" ? <Modal title={modal.id ? "Edit expense" : "New expense"} onClose={() => setModal(null)}><ExpenseForm expense={data.expenses.find((entry) => entry.id === modal.id)} categories={data.expenseCategories} busy={busy} onSave={(payload) => mutate("saveExpense", payload, modal.id ? "Expense updated" : "Expense recorded")} /></Modal> : null}
+      {modal?.kind === "expense" ? <Modal title={modal.id ? "Edit expense" : "New expense"} onClose={() => setModal(null)}><ExpenseForm expense={data.expenses.find((entry) => entry.id === modal.id)} categories={data.expenseCategories} busy={busy} error={error}
+        createCategory={(name) => new Promise<string | null>((resolve) => { void mutate("saveExpenseCategory", { name }, "Category created", (_snapshot, id) => resolve(id)).then((saved) => { if (!saved) resolve(null); }); })} onSave={(payload) => mutate("saveExpense", payload, modal.id ? "Expense updated" : "Expense recorded")} /></Modal> : null}
       {modal?.kind === "user" ? <Modal title={modal.id ? "Edit user" : "Add team member"} onClose={() => setModal(null)}><UserForm user={data.users.find((entry) => entry.id === modal.id)} busy={busy} onSave={(payload) => mutate("saveUser", payload, modal.id ? "User updated" : "Team member added")} /></Modal> : null}
     </div>
   );
@@ -439,6 +441,12 @@ function Dashboard({ data, period, setPeriod, setView, onFocus, onNewOrder, onNe
   const cashOnHand = isAdmin ? 0 :
     data.payments.reduce((sum, payment) => sum + payment.amount, 0) -
     data.expenses.reduce((sum, expense) => sum + expense.amount, 0);
+  // Same figure each staff member sees on their own dashboard: all the payments they recorded minus all their expenses.
+  const staffCash = isAdmin ? data.users.filter(user => user.role !== "admin").map(user => {
+    const received = data.payments.filter(p => p.createdBy === user.id).reduce((sum, p) => sum + p.amount, 0);
+    const spent = data.expenses.filter(e => e.createdBy === user.id).reduce((sum, e) => sum + e.amount, 0);
+    return { id: user.id, name: user.name, inactive: user.status !== "active", received, spent, onHand: received - spent };
+  }).filter(row => !row.inactive || row.onHand !== 0) : [];
   const cards = [
     { label: isAdmin ? "Sales" : "Cash on hand", value: isAdmin ? sales : cashOnHand, periodLabel: isAdmin ? period : "All time", note: isAdmin ? "Issued invoices" : "Your receipts minus expenses", amountColor: "text-slate-900", color: "text-brand-strong bg-brand-tint", icon: CircleDollarSign },
     { label: "Receipts", value: receipts, note: "Payments received", amountColor: "text-sky-700", color: "text-sky-700 bg-sky-50", icon: ReceiptText },
@@ -457,7 +465,6 @@ function Dashboard({ data, period, setPeriod, setView, onFocus, onNewOrder, onNe
     expenses: data.expenses.filter((entry) => entry.expenseDate.startsWith(month.key)).reduce((sum, entry) => sum + entry.amount, 0),
   }));
   const graphMax = Math.max(1, ...bars.flatMap((entry) => [entry.sales, entry.receipts, entry.expenses]));
-  const outstanding = data.invoices.filter((entry) => !["paid", "void"].includes(entry.status)).reduce((sum, entry) => sum + Math.max(0, entry.total - entry.paidAmount), 0);
   const pendingQuotes = data.quotes.filter((entry) => ["draft", "sent"].includes(entry.status)).length;
   const balanceOf = (invoice: Invoice) => Math.max(0, invoice.total - invoice.paidAmount);
   const live = data.invoices.filter(invoice => invoice.status !== "void");
@@ -519,6 +526,20 @@ function Dashboard({ data, period, setPeriod, setView, onFocus, onNewOrder, onNe
         <p className="mt-1 text-xs text-slate-400">{card.note} · {card.periodLabel}</p>
       </article>)}</div>
     </section>
+    {isAdmin && staffCash.length > 0 && <section className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-brand/12">
+      <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-100 px-5 py-3">
+        <h2 className="font-bold text-slate-900">Staff cash on hand</h2>
+        <p className="text-xs text-slate-400">Payments recorded minus expenses · All time</p>
+      </div>
+      <ul className="divide-y divide-slate-100">{staffCash.map(row => <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 text-sm">
+        <span className="min-w-0"><strong className="block truncate text-slate-800">{row.name}{row.inactive && <span className="ml-2 text-xs font-medium text-slate-400">Inactive</span>}</strong>
+          <span className="text-xs text-slate-500">Received {money(row.received)} · Expenses {money(row.spent)}</span></span>
+        <strong className={`tabular-nums ${row.onHand < 0 ? "text-rose-700" : "text-slate-900"}`}>{money(row.onHand)}</strong>
+      </li>)}</ul>
+      {staffCash.length > 1 && <div className="flex justify-between border-t border-slate-100 bg-slate-50 px-5 py-3 text-sm font-bold text-slate-900">
+        <span>Total</span><span className="tabular-nums">{money(staffCash.reduce((sum, row) => sum + row.onHand, 0))}</span>
+      </div>}
+    </section>}
     <section>
       <article className="min-w-0 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-brand/12 sm:p-6"><div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="font-bold text-slate-900">Monthly cash flow</h2><p className="mt-1 text-sm text-slate-500">{isAdmin ? "Sales, receipts, and expenses" : "Your receipts and expenses"} for {year}.</p></div><div className="flex gap-3 text-[11px] font-semibold text-slate-500">{isAdmin && <span className="flex items-center gap-1.5"><i className="h-2 w-2 rounded-sm bg-brand" />Sales</span>}<span className="flex items-center gap-1.5"><i className="h-2 w-2 rounded-sm bg-brand-cyan" />Receipts</span><span className="flex items-center gap-1.5"><i className="h-2 w-2 rounded-sm bg-brand-pink" />Expenses</span></div></div>
         <div className="mt-7 overflow-x-auto">
@@ -1051,9 +1072,28 @@ function PaymentForm({ invoice, customer, busy, onSave }: { invoice: Invoice; cu
   return <form onSubmit={(event) => { event.preventDefault(); onSave(form); }} className="space-y-4"><div className="rounded-xl bg-brand-tint p-4"><p className="text-sm font-bold text-night">{customer?.name || "Customer"}</p><p className="mt-1 text-xs text-brand-strong">{invoice.number} · Outstanding balance</p><p className="mt-2 text-2xl font-bold tracking-tight text-brand-strong">{money(balance)}</p></div><p className="rounded-xl bg-sky-50 px-3 py-2 text-xs leading-5 text-sky-800">Use this form for a down payment or any later payment. The invoice and exported PDF will show the remaining balance due.</p><div className="grid gap-4 sm:grid-cols-2"><Field label="Payment / down payment (PHP)"><input autoFocus required max={balance / 100} min="0.01" step="0.01" type="number" className={inputClass} value={form.amount} onChange={(event) => setForm({ ...form, amount: Number(event.target.value) })} /></Field><Field label="Payment date"><input required type="date" className={inputClass} value={form.paymentDate} onChange={(event) => setForm({ ...form, paymentDate: event.target.value })} /></Field></div><div className="grid gap-4 sm:grid-cols-2"><Field label="Method"><select className={inputClass} value={form.method} onChange={(event) => setForm({ ...form, method: event.target.value })}>{paymentMethods.map((method) => <option key={method}>{method}</option>)}</select></Field><Field label="Reference" optional><input className={inputClass} value={form.reference} onChange={(event) => setForm({ ...form, reference: event.target.value })} placeholder="Receipt or transaction number" /></Field></div><Field label="Notes" optional><textarea className={inputClass} rows={2} value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} /></Field><div className="flex justify-end border-t border-slate-100 pt-5"><button disabled={busy} className={primaryButton}>{busy ? "Saving…" : "Record payment"}</button></div></form>;
 }
 
-function ExpenseForm({ expense, categories, busy, onSave }: { expense?: Expense; categories: AppSnapshot["expenseCategories"]; busy: boolean; onSave: (payload: Record<string, unknown>) => void }) {
+function ExpenseForm({ expense, categories, busy, error, createCategory, onSave }: { expense?: Expense; categories: AppSnapshot["expenseCategories"]; busy: boolean; error: string | null; createCategory: (name: string) => Promise<string | null>; onSave: (payload: Record<string, unknown>) => void }) {
   const [form, setForm] = useState({ id: expense?.id || "", categoryId: expense?.categoryId || categories[0]?.id || "", expenseDate: expense?.expenseDate || today(), amount: expense ? expense.amount / 100 : 0, payee: expense?.payee || "", paymentMethod: expense?.paymentMethod || "Cash", notes: expense?.notes || "" });
-  return <form onSubmit={(event) => { event.preventDefault(); onSave(form); }} className="space-y-4"><div className="grid gap-4 sm:grid-cols-2"><Field label="Expense category"><select required className={inputClass} value={form.categoryId} onChange={(event) => setForm({ ...form, categoryId: event.target.value })}><option value="">Select category</option>{categories.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}</select></Field><Field label="Date"><input required type="date" className={inputClass} value={form.expenseDate} onChange={(event) => setForm({ ...form, expenseDate: event.target.value })} /></Field></div><div className="grid gap-4 sm:grid-cols-2"><Field label="Amount (PHP)"><input required min="0.01" step="0.01" type="number" className={inputClass} value={form.amount} onChange={(event) => setForm({ ...form, amount: Number(event.target.value) })} /></Field>{expense && <Field label="Payee" optional><input className={inputClass} value={form.payee} onChange={(event) => setForm({ ...form, payee: event.target.value })} placeholder="Supplier, utility, employee" /></Field>}</div><Field label="Payment method"><select className={inputClass} value={form.paymentMethod} onChange={(event) => setForm({ ...form, paymentMethod: event.target.value })}><option>Cash</option><option>Bank transfer</option><option>GCash</option><option>Card</option><option>Other</option></select></Field><Field label="Notes" optional><textarea className={inputClass} rows={3} value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} /></Field><div className="flex justify-end border-t border-slate-100 pt-5"><button disabled={busy || !categories.length} className={primaryButton}>{busy ? "Saving…" : expense ? "Save changes" : "Record expense"}</button></div></form>;
+  const [newCategory, setNewCategory] = useState<string | null>(null);
+  const [categoryFailed, setCategoryFailed] = useState(false);
+  async function addCategory() {
+    if (!newCategory?.trim()) return;
+    setCategoryFailed(false);
+    const id = await createCategory(newCategory.trim());
+    if (id) {
+      setForm((current) => ({ ...current, categoryId: id }));
+      setNewCategory(null);
+    } else setCategoryFailed(true);
+  }
+  return <><form onSubmit={(event) => { event.preventDefault(); onSave(form); }} className="space-y-4"><div className="grid gap-4 sm:grid-cols-2"><Field label="Expense category"><select required className={inputClass} value={form.categoryId} onChange={(event) => { if (event.target.value === "__new") { setCategoryFailed(false); setNewCategory(""); } else setForm({ ...form, categoryId: event.target.value }); }}><option value="">Select category</option><option value="__new">+ New category</option>{categories.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}</select></Field><Field label="Date"><input required type="date" className={inputClass} value={form.expenseDate} onChange={(event) => setForm({ ...form, expenseDate: event.target.value })} /></Field></div><div className="grid gap-4 sm:grid-cols-2"><Field label="Amount (PHP)"><input required min="0.01" step="0.01" type="number" className={inputClass} value={form.amount} onChange={(event) => setForm({ ...form, amount: Number(event.target.value) })} /></Field>{expense && <Field label="Payee" optional><input className={inputClass} value={form.payee} onChange={(event) => setForm({ ...form, payee: event.target.value })} placeholder="Supplier, utility, employee" /></Field>}</div><Field label="Payment method"><select className={inputClass} value={form.paymentMethod} onChange={(event) => setForm({ ...form, paymentMethod: event.target.value })}><option>Cash</option><option>Bank transfer</option><option>GCash</option><option>Card</option><option>Other</option></select></Field><Field label="Notes" optional><textarea className={inputClass} rows={3} value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} /></Field><div className="flex justify-end border-t border-slate-100 pt-5"><button disabled={busy || !categories.length} className={primaryButton}>{busy ? "Saving…" : expense ? "Save changes" : "Record expense"}</button></div></form>
+    {newCategory !== null && <EntryPopup title="New category" busy={busy} onClose={() => setNewCategory(null)}>
+      <form onSubmit={(event) => { event.preventDefault(); void addCategory(); }} className="space-y-4">
+        {categoryFailed && error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+        <Field label="Category name"><input autoFocus required maxLength={120} className={inputClass} value={newCategory} onChange={(event) => setNewCategory(event.target.value)} placeholder="Electricity, supplies, salaries" /></Field>
+        <div className="flex justify-end border-t border-slate-100 pt-5"><button disabled={busy || !newCategory.trim()} className={primaryButton}>{busy ? "Saving…" : "Create category"}</button></div>
+      </form>
+    </EntryPopup>}
+  </>;
 }
 
 function UserForm({ user, busy, onSave }: { user?: AppSnapshot["users"][number]; busy: boolean; onSave: (payload: Record<string, unknown>) => void }) {

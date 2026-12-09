@@ -139,20 +139,9 @@ export function buildJobOrderPdf(
   autoTable(pdf, {
     startY: y + 7 * k, margin, theme: "plain", pageBreak: "avoid",
     head: [["Customer Confirmation :"]],
-    body: [["Please check every name, number and size above. Production starts once this is signed and returned."]],
+    body: [["Please check every name, number and size above. Production starts once you confirm."]],
     styles: { font: template.font, fontSize: size, textColor: MUTED, cellPadding: { top: 0.8, bottom: 0.8, left: 0, right: 0 } },
     headStyles: { textColor: template.textColor, fontStyle: "normal", fontSize: size + 0.5 },
-  });
-  autoTable(pdf, {
-    startY: end() + (k < 1 ? 6 : 16), margin, theme: "plain", pageBreak: "avoid",
-    styles: { font: template.font, fontSize: size, textColor: MUTED, cellPadding: { top: 1.2, bottom: 0, left: 0, right: 0 } },
-    columnStyles: { 0: { cellWidth: width * 0.5 } },
-    body: [["Confirmed by (name and signature)", "Date confirmed"]],
-    didDrawCell: ({ cell }) => {
-      pdf.setDrawColor(150);
-      pdf.setLineWidth(0.2);
-      pdf.line(cell.x, cell.y, cell.x + Math.min(cell.width - 6, width * 0.42), cell.y);
-    },
   });
 
   pdf.setProperties({ title: "Job Order " + jobOrderReference(order) });

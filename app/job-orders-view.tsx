@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { EntryPopup } from "./entry-popup";
 import { ListTable, ListActions } from "./list-table";
 import { displayDate } from "../lib/document-format";
@@ -59,7 +59,15 @@ function SizeSummary({ columns, rows }: { columns: string[]; rows: string[][] })
   </p>;
 }
 
-export function JobOrdersView({ admin, customers, organization }: { admin: boolean; customers: AppSnapshot["customers"]; organization: AppSnapshot["organization"] }) {
+export function JobOrdersView({ admin, customers, organization, createCustomer, renderCustomerForm, customerError }: {
+  admin: boolean;
+  customers: AppSnapshot["customers"];
+  organization: AppSnapshot["organization"];
+  // The invoice screen's own customer form and save, so new customers are created the same way.
+  createCustomer: (payload: Record<string, unknown>) => Promise<string | null>;
+  renderCustomerForm: (onSave: (payload: Record<string, unknown>) => void, saving: boolean) => ReactNode;
+  customerError: string | null;
+}) {
   const [data, setData] = useState<JobOrderData>();
   const [error, setError] = useState("");
   const [popup, setPopup] = useState<Popup>(null);
@@ -68,8 +76,12 @@ export function JobOrdersView({ admin, customers, organization }: { admin: boole
   const [statusFilter, setStatusFilter] = useState<JobOrderStatus | "all">("all");
   const [paste, setPaste] = useState("");
   const [copied, setCopied] = useState(false);
+  const [customerId, setCustomerId] = useState("");
+  const [addingCustomer, setAddingCustomer] = useState(false);
+  const [savingCustomer, setSavingCustomer] = useState(false);
+  const [customerFailed, setCustomerFailed] = useState(false);
   const customerById = useMemo(() => new Map(customers.map(c => [c.id, c])), [customers]);
-  const sortedCustomers = useMemo(() => [...customers].sort((a, b) => a.name.localeCompare(b.name)), [customers]);
+  const sortedCustomers = useMemo(() => customers.filter(c => c.isActive || c.id === customerId).sort((a, b) => a.name.localeCompare(b.name)), [customers, customerId]);
   const parsed = useMemo(() => parseTsv(paste), [paste]);
 
   useEffect(() => {
@@ -94,13 +106,26 @@ export function JobOrdersView({ admin, customers, organization }: { admin: boole
   function save(event: FormEvent<HTMLFormElement>, id?: string) {
     event.preventDefault();
     const values = Object.fromEntries(new FormData(event.currentTarget));
-    void request({ action: "save", id, customerId: values.customerId, subject: values.subject, status: values.status, pickupDate: values.pickupDate, notes: values.notes, ...parsed });
+    void request({ action: "save", id, customerId, subject: values.subject, status: values.status, pickupDate: values.pickupDate, notes: values.notes, ...parsed });
   }
   function open(next: Popup) {
     setError("");
     setCopied(false);
-    if (next?.kind === "edit") setPaste(next.order ? toTsv(next.order) : "");
+    if (next?.kind === "edit") {
+      setPaste(next.order ? toTsv(next.order) : "");
+      setCustomerId(next.order?.customerId ?? "");
+    }
     setPopup(next);
+  }
+  async function saveCustomer(payload: Record<string, unknown>) {
+    setSavingCustomer(true);
+    setCustomerFailed(false);
+    const id = await createCustomer(payload);
+    setSavingCustomer(false);
+    if (id) {
+      setCustomerId(id);
+      setAddingCustomer(false);
+    } else setCustomerFailed(true);
   }
   function remove(order: JobOrder) {
     if (window.confirm(`Delete the job order for ${nameOf(order)}? This cannot be undone.`)) void request({ action: "delete", id: order.id });
@@ -179,8 +204,10 @@ export function JobOrdersView({ admin, customers, organization }: { admin: boole
       <form className="grid gap-3 text-sm" onSubmit={e => save(e, popup.order?.id)}>
         {error && <p role="alert" className="text-red-700">{error}</p>}
         <div className="grid gap-3 sm:grid-cols-3">
-          <label>Customer<select name="customerId" required className={field} defaultValue={popup.order?.customerId ?? ""}>
+          <label>Customer<select name="customerId" required className={field} value={customerId}
+            onChange={e => { if (e.target.value === "__new") { setCustomerFailed(false); setAddingCustomer(true); } else setCustomerId(e.target.value); }}>
             <option value="" disabled>Choose a customer</option>
+            <option value="__new">+ New customer</option>
             {sortedCustomers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select></label>
           <label>Pickup date<input name="pickupDate" type="date" className={field} defaultValue={popup.order?.pickupDate} /></label>
@@ -224,6 +251,11 @@ export function JobOrdersView({ admin, customers, organization }: { admin: boole
           <button className={secondary} onClick={() => { void navigator.clipboard.writeText(toTsv(popup.order)).then(() => setCopied(true)); }}>{copied ? "Copied" : "Copy list"}</button>
         </div>
       </div>
+    </EntryPopup>}
+
+    {addingCustomer && <EntryPopup title="New customer" busy={savingCustomer} onClose={() => setAddingCustomer(false)}>
+      {customerFailed && customerError && <p role="alert" className="mb-3 text-sm text-red-700">{customerError}</p>}
+      {renderCustomerForm(payload => void saveCustomer(payload), savingCustomer)}
     </EntryPopup>}
   </div>;
 }

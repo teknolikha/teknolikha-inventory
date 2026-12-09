@@ -544,14 +544,16 @@ async function saveExpenseCategory(data: RecordInput) {
     if (!record) throw new AppAccessError("Expense category was not found.");
     assertOwnOrganization(record.organizationId);
     await db.update(expenseCategories).set({ name, updatedAt: now }).where(eq(expenseCategories.id, id));
-  } else {
-    await db.insert(expenseCategories).values({
-      id: newId(),
-      organizationId: ORGANIZATION_ID,
-      name,
-      updatedAt: now,
-    });
+    return id;
   }
+  const createdId = newId();
+  await db.insert(expenseCategories).values({
+    id: createdId,
+    organizationId: ORGANIZATION_ID,
+    name,
+    updatedAt: now,
+  });
+  return createdId;
 }
 
 async function deleteExpenseCategory(data: RecordInput) {
@@ -820,7 +822,7 @@ export async function POST(request: Request) {
           break;
         case "saveExpenseCategory":
           if (asId(data.id)) await requireAdmin(member);
-          await saveExpenseCategory(data);
+          savedId = await saveExpenseCategory(data);
           event = editing ? "Update expense category" : "Create expense category";
           reference = text(data.name);
           break;

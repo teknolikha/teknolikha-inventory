@@ -23,7 +23,8 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className="antialiased">{children}</body>
+      {/* Browser extensions such as Grammarly add attributes to <body> before React loads. */}
+      <body className="antialiased" suppressHydrationWarning>{children}</body>
     </html>
   );
 }
