@@ -44,8 +44,9 @@ import { loadDocumentLogo, showPrintablePdf } from "../lib/document-print";
 import { PdfTemplateSettings } from "./pdf-template-settings";
 import { PaymentsView } from "./payments-view";
 import { InventoryView } from "./inventory-view";
+import { JobOrdersView } from "./job-orders-view";
 import { savedTemplate, type PdfTemplate, type DocumentKind } from "../lib/pdf-template";
-type View = "payments" | "inventory"
+type View = "payments" | "inventory" | "jobOrders"
   | "reports"
   | "logs"
   | "dashboard"
@@ -286,6 +287,7 @@ export default function InvoiceApp({ initialData }: { initialData: AppSnapshot }
     { value: "items", label: "Items", icon: Package },
     { value: "quotes", label: "Quotes", icon: FileText },
     { value: "invoices", label: "Invoices", icon: ReceiptText },
+    { value: "jobOrders", label: "Job Orders", icon: ClipboardList },
     { value: "payments", label: "Payments", icon: CircleDollarSign },
     { value: "inventory", label: "Inventory", icon: Package },
     { value: "rewards", label: "Rewards", icon: Gift },
@@ -303,6 +305,7 @@ export default function InvoiceApp({ initialData }: { initialData: AppSnapshot }
     rewards: { eyebrow: "Customer loyalty", title: "Rewards", description: "Earn 1 point per ₱100 paid. Redeem 100 points for ₱100 off an invoice." },
     expenses: { eyebrow: "Money out", title: "Expenses", description: "Record operational costs and manage expense categories." },
     payments: { eyebrow: "Money in", title: "Payments", description: "Check payments received by date and method." },
+    jobOrders: { eyebrow: "Production", title: "Job Orders", description: "Save each customer's order list for production, pasted straight from a spreadsheet." },
     inventory: { eyebrow: "Stock", title: "Inventory", description: "Track materials and see what is running low." },
     logs: { eyebrow: "Activity", title: "Logs", description: "Review transactions recorded by your team." },
     reports: { eyebrow: "Business overview", title: "Reports", description: "Compare item sales, expenses and customer purchases." },
@@ -375,6 +378,7 @@ export default function InvoiceApp({ initialData }: { initialData: AppSnapshot }
           {view === "expenses" ? <ExpensesView team={data.member.role === "admin" ? data.users : undefined} expenses={data.expenses} categories={categoryById} onAdd={() => setModal({ kind: "expense" })} onEdit={(id) => setModal({ kind: "expense", id })} onDelete={(id) => mutate("deleteExpense", { id }, "Expense deleted")} /> : null}
           {view === "payments" && <PaymentsView data={data} />}
           {view === "inventory" && <InventoryView admin={data.member.role === "admin"} />}
+          {view === "jobOrders" && <JobOrdersView admin={data.member.role === "admin"} customers={data.customers} organization={data.organization} />}
           {view === "logs" && data.member.role === "admin" && <LogsView />}
           {view === "reports" && data.member.role === "admin" && <ReportsView data={data} />}
           {view === "settings" ? <SettingsView onSaveTemplate={(kind, template) => mutate("savePdfTemplate", { kind, template }, kind + " template saved")} passwordError={error} data={data} busy={busy} onChangePassword={(payload) => mutate("changePassword", payload, "Password changed")} onSaveOrganization={(payload) => mutate("saveOrganization", payload, "Organization profile updated")} onSaveCategory={(payload) => mutate("saveExpenseCategory", payload, "Expense category saved")} onDeleteCategory={(id) => mutate("deleteExpenseCategory", { id }, "Expense category deleted")} onUser={() => setModal({ kind: "user" })} onUpdateUser={(id) => setModal({ kind: "user", id })} /> : null}

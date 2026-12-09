@@ -28,6 +28,7 @@ const updatedAt = timestamp("updated_at", {
   .defaultNow();
 
 import type { PdfTemplates } from "../lib/pdf-template";
+import type { JobOrderStatus } from "../lib/job-orders";
 
 export const organizations = pgTable("organizations", {
   id: text("id").primaryKey(),
@@ -287,4 +288,21 @@ export const inventoryMovements = pgTable("inventory_movements", {
   note: text("note").notNull().default(""),
   actorName: text("actor_name").notNull(),
   createdAt,
+});
+
+// A job order is a production list for one customer: the pasted TSV is stored as
+// a header row (columns) plus data rows, so any column layout works.
+export const jobOrders = pgTable("job_orders", {
+  id: text("id").primaryKey(),
+  organizationId: text("organization_id").notNull(),
+  customerId: text("customer_id").notNull(),
+  subject: text("subject").notNull().default(""),
+  pickupDate: text("pickup_date").notNull().default(""),
+  notes: text("notes").notNull().default(""),
+  status: text("status").$type<JobOrderStatus>().notNull().default("for_approval"),
+  columns: jsonb("columns").$type<string[]>().notNull().default([]),
+  rows: jsonb("rows").$type<string[][]>().notNull().default([]),
+  createdBy: text("created_by").notNull(),
+  createdAt,
+  updatedAt,
 });

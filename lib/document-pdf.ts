@@ -76,7 +76,7 @@ export function buildDocumentPdf(
     const box = Math.min(28, width * (k < 1 ? 0.12 : 0.2));
     const { width: w, height: h } = pdf.getImageProperties(logo);
     const scale = Math.min((box * 1.6) / w, box / h);
-    pdf.addImage(logo, "PNG", margin.left, margin.top, w * scale, h * scale);
+    pdf.addImage(logo, "PNG", margin.left, margin.top, w * scale, h * scale, undefined, "FAST");
     logoBottom = margin.top + h * scale;
   }
   const titlePt = size * (k < 1 ? 2.2 : 2.6);
