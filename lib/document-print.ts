@@ -7,12 +7,12 @@ export async function loadDocumentLogo(url: string): Promise<string | undefined>
       window.clearTimeout(timer);
       try {
         const canvas = document.createElement("canvas");
-        canvas.width = canvas.height = 160;
+        canvas.width = canvas.height = 480;
         const ctx = canvas.getContext("2d");
         if (!ctx || !image.naturalWidth || !image.naturalHeight) return resolve(undefined);
-        const scale = 160 / Math.max(image.naturalWidth, image.naturalHeight);
+        const scale = 480 / Math.max(image.naturalWidth, image.naturalHeight);
         const width = image.naturalWidth * scale, height = image.naturalHeight * scale;
-        ctx.drawImage(image, (160 - width) / 2, (160 - height) / 2, width, height);
+        ctx.drawImage(image, (480 - width) / 2, (480 - height) / 2, width, height);
         resolve(canvas.toDataURL("image/png"));
       } catch {
         resolve(undefined);

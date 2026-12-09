@@ -1,12 +1,30 @@
 import { jsPDF } from "jspdf";
-import autoTable, { type CellInput } from "jspdf-autotable";
+import autoTable, { type CellInput, type RowInput } from "jspdf-autotable";
 import type { AppSnapshot } from "./invoice-data";
-import { discountLabel, displayDate, documentTotals, pdfMoney } from "./document-format";
+import { discountLabel, displayDate, documentTotals } from "./document-format";
 import { savedTemplate } from "./pdf-template";
-import currencyFonts from "../vendor/pdf-currency-fonts.json";
 import { pieceUnit } from "./document-lines";
+import currencyFonts from "../vendor/pdf-currency-fonts.json";
 
 type Customer = Pick<AppSnapshot["customers"][number], "name" | "contactName" | "billingAddress" | "tin">;
+
+// Zoho-style invoice layout: logo and title band, company block, bill-to with dates,
+// brand-headed item table, right-aligned totals with a shaded balance bar.
+const MUTED = "#7f7f7f";
+const RULE = 205;
+const DEFAULT_HEAD_FILL = "#7c4dff"; // Teknolikha brand purple
+const BALANCE_FILL = "#f4efff"; // brand tint
+const PAYMENT_RED = "#d93838";
+const PT = 0.3528; // millimetres per point
+
+const amount = (cents: number) => (Math.max(0, cents || 0) / 100).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const currency = (cents: number) => "₱" + amount(cents);
+const quantity = (value: number) => value.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+function readableOn(hex: string) {
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+  return 0.299 * r + 0.587 * g + 0.114 * b > 150 ? "#262626" : "#ffffff";
+}
 
 export function buildDocumentPdf(
   type: "Quote" | "Invoice",
@@ -18,157 +36,207 @@ export function buildDocumentPdf(
   template = savedTemplate(type, organization.pdfTemplates),
 ) {
   const pdf = new jsPDF({ unit: "mm", format: template.paper });
-  // The built-in PDF fonts lack U+20B1. These currency-only subsets match each template family.
+  const pageWidth = pdf.internal.pageSize.getWidth();
+  const margin = { top: template.top * 10, bottom: template.bottom * 10, left: template.left * 10, right: template.right * 10 };
+  const width = pageWidth - margin.left - margin.right;
+  const right = pageWidth - margin.right;
+  const size = template.size;
+  // Small paper (A5) keeps the Zoho look with tighter vertical spacing.
+  const k = width < 140 ? 0.6 : 1;
+  const lineHeight = (pt: number) => pt * PT * 1.4;
+  const end = () => (pdf as typeof pdf & { lastAutoTable: { finalY: number } }).lastAutoTable.finalY;
+  const totals = documentTotals(document.subtotal, document.discountType, document.discountValue);
+  const isInvoice = type === "Invoice";
+  const paid = isInvoice ? document.paidAmount ?? 0 : 0;
+  // The built-in PDF fonts lack the peso sign; these subsets add it in the template's font family.
   const currencyFont = "Currency-" + template.font;
   for (const style of ["normal", "bold"] as const) {
     const filename = currencyFont + "-" + style + ".ttf";
     pdf.addFileToVFS(filename, currencyFonts[template.font][style]);
     pdf.addFont(filename, currencyFont, style);
   }
-  const pageWidth = pdf.internal.pageSize.getWidth();
-  const totals = documentTotals(document.subtotal, document.discountType, document.discountValue);
-  const customerLines = [customer?.name, customer?.contactName, customer?.billingAddress, customer?.tin ? `TIN: ${customer.tin}` : ""].filter(Boolean) as string[];
 
-  const margin = { top: template.top * 10, bottom: template.bottom * 10, left: template.left * 10, right: template.right * 10 };
-  const width = pageWidth - margin.left - margin.right;
-  const base = { font: template.font, fontSize: template.size, textColor: template.textColor };
-  const label = { textColor: template.labelColor, fontStyle: "bold" as const };
-  const end = () => (pdf as typeof pdf & { lastAutoTable: { finalY: number } }).lastAutoTable.finalY;
-  const hasLogo = Boolean(logo && template.showLogo);
-  const brandWidth = width * 0.63;
-  const organizationText = [organization.address, organization.tin ? `TIN: ${organization.tin}` : "", organization.email, organization.phone].filter(Boolean).join("  |  ");
-  autoTable(pdf, {
-    startY: margin.top, margin, theme: "plain", styles: { ...base, cellPadding: 0.8 },
-    body: [
-      [{ content: organization.name || "Teknolikha", styles: { ...label, fontSize: template.size + 7, minCellHeight: hasLogo ? 15 : 0, valign: "middle",
-        cellPadding: { left: hasLogo ? 17 : 0.8, right: 1, top: 1, bottom: 1 } } },
-       { content: type.toUpperCase(), styles: { ...label, fontSize: template.size + 6, valign: "middle" } }],
-      [organizationText, document.number],
-      ...(type === "Invoice" ? [["", { content: document.status === "void" ? "VOID" : (document.paidAmount ?? 0) >= document.total ? "PAID" : document.paidAmount ? "PARTIALLY PAID" : "UNPAID",
-        styles: { ...label, fontSize: template.size + 4 } }]] : []),
-    ],
-    columnStyles: { 0: { cellWidth: brandWidth }, 1: { halign: "right" } },
-    didDrawCell: ({ row, column, cell }) => {
-      if (hasLogo && logo && row.index === 0 && column.index === 0) pdf.addImage(logo, "PNG", cell.x + 1, cell.y + 1, 13, 13);
-    },
-  });
-  const dividerY = end();
-  pdf.setDrawColor(190);
-  pdf.line(margin.left, dividerY, pageWidth - margin.right, dividerY);
+  function write(text: string | string[], x: number, y: number, opts: { pt?: number; bold?: boolean; color?: string; align?: "left" | "right" } = {}) {
+    const pt = opts.pt ?? size;
+    pdf.setFont(template.font, opts.bold ? "bold" : "normal");
+    pdf.setFontSize(pt);
+    pdf.setTextColor(opts.color ?? template.textColor);
+    pdf.text(text, x, y, { align: opts.align ?? "left", baseline: "top" });
+    return y + lineHeight(pt) * (Array.isArray(text) ? text.length : 1);
+  }
+  function wrap(text: string, maxWidth: number, pt = size, bold = false) {
+    pdf.setFont(template.font, bold ? "bold" : "normal");
+    pdf.setFontSize(pt);
+    return pdf.splitTextToSize(text, maxWidth) as string[];
+  }
 
-  const details = [`Date: ${displayDate(document.date)}`, ...(document.dueDate ? [`Due date: ${displayDate(document.dueDate)}`] : []), ...(document.subject ? [`Subject: ${document.subject}`] : [])];
-  if (document.pickupDate) details.unshift(`PICKUP DATE: ${displayDate(document.pickupDate)}`);
-  autoTable(pdf, {
-    startY: dividerY + 5, margin, theme: "plain",
-    head: [["BILL TO", "DOCUMENT DETAILS"]],
-    body: [[customerLines.join("\n") || "—", details.join("\n")]],
-    styles: { ...base, cellPadding: 1 },
-    headStyles: label, bodyStyles: { fontSize: template.size + 1 },
-    columnStyles: { 0: { cellWidth: width / 2 } },
-  });
-  const headerEnd = (pdf as typeof pdf & { lastAutoTable: { finalY: number } }).lastAutoTable.finalY;
+  // Logo (left) and title with document number (right).
+  let logoBottom = margin.top;
+  if (logo && template.showLogo) {
+    const box = Math.min(28, width * (k < 1 ? 0.12 : 0.2));
+    const { width: w, height: h } = pdf.getImageProperties(logo);
+    const scale = Math.min((box * 1.6) / w, box / h);
+    pdf.addImage(logo, "PNG", margin.left, margin.top, w * scale, h * scale);
+    logoBottom = margin.top + h * scale;
+  }
+  const titlePt = size * (k < 1 ? 2.2 : 2.6);
+  let titleBottom = write(isInvoice ? "Sales Invoice" : "Quotation", right, margin.top, { pt: titlePt, color: MUTED, align: "right" });
+  titleBottom = write("# " + document.number, right, titleBottom - lineHeight(titlePt) * 0.15, { pt: size + 0.5, bold: true, color: template.labelColor, align: "right" });
 
-  const pad = width < 140 ? 1 : 1.7;
-  const itemRows: CellInput[][] = [];
+  // Company block.
+  let y = Math.max(logoBottom, titleBottom) + 8 * k;
+  y = write(organization.name || "Teknolikha", margin.left, y, { pt: size + 1.5, bold: true, color: template.labelColor });
+  for (const text of [organization.address, organization.phone, organization.email, organization.tin ? "TIN: " + organization.tin : ""].filter(Boolean)) {
+    y = write(wrap(text, width * (k < 1 ? 0.8 : 0.6)), margin.left, y);
+  }
+
+  // Bill to (left) and document dates (right).
+  const rowTop = y + 7 * k;
+  const labelRight = right - width * 0.22;
+  const dates: [string, string][] = [
+    [isInvoice ? "Invoice Date :" : "Quote Date :", displayDate(document.date)],
+    ...(document.dueDate ? [["Due Date :", displayDate(document.dueDate)] as [string, string]] : []),
+    ...(document.pickupDate ? [["Pickup Date :", displayDate(document.pickupDate)] as [string, string]] : []),
+    ...(isInvoice ? [["Status :", document.status === "void" ? "Void" : paid >= document.total ? "Paid" : paid ? "Partially Paid" : "Unpaid"] as [string, string]] : []),
+  ];
+  let rightY = rowTop;
+  for (const [label, value] of dates) {
+    write(label, labelRight, rightY, { pt: size + 0.5, align: "right" });
+    rightY = write(value, right, rightY, { pt: size + 0.5, color: MUTED, align: "right" }) + 1.6 * k;
+  }
+  let leftY = write("Bill To", margin.left, rowTop, { pt: size, color: MUTED });
+  const billWidth = labelRight - margin.left - 30;
+  if (customer?.name) leftY = write(wrap(customer.name, billWidth, size + 1, true), margin.left, leftY + 0.6, { pt: size + 1, bold: true, color: template.labelColor });
+  for (const text of [customer?.contactName, customer?.billingAddress, customer?.tin ? "TIN: " + customer.tin : ""].filter(Boolean) as string[]) {
+    leftY = write(wrap(text, billWidth), margin.left, leftY);
+  }
+  if (!customer?.name) leftY = write("—", margin.left, leftY);
+  y = Math.max(leftY, rightY) + 5 * k;
+
+  if (document.subject) {
+    y = write("Subject :", margin.left, y, { pt: size + 0.5 });
+    y = write(wrap(document.subject, width, size + 0.5), margin.left, y + 0.8, { pt: size + 0.5, color: MUTED }) + 3 * k;
+  }
+
+  // Items.
+  const headFill = template.tableFill.toLowerCase() === "#ffffff" ? DEFAULT_HEAD_FILL : template.tableFill;
+  const pad = k < 1 ? 1.6 : 2.8;
+  const small = Math.max(6, size * 0.78);
+  const rows: RowInput[] = [];
+  const ruled = { lineWidth: { top: 0, right: 0, left: 0, bottom: 0.2 }, lineColor: RULE };
   for (const [index, line] of lines.entries()) {
-    const secondary = line.itemName.trim() && line.description.trim();
-    const values = [String(index + 1), line.itemName || line.description, String(line.quantity),
-      pieceUnit(line.unit, line.quantity), pdfMoney(line.unitPrice), pdfMoney(line.amount)];
-    if (!secondary) {
-      itemRows.push(values);
+    const name = line.itemName.trim() || line.description.trim();
+    const detail = line.itemName.trim() ? line.description.trim() : "";
+    const unit = pieceUnit(line.unit, line.quantity);
+    const values = [String(index + 1), name, quantity(line.quantity), amount(line.unitPrice), amount(line.amount)];
+    if (!detail && !unit) {
+      rows.push(values.map(content => ({ content, styles: ruled })));
       continue;
     }
-    // Two adjoining rows let AutoTable wrap and paginate the smaller description independently.
-    itemRows.push(values.map(content => ({ content, styles: {
-      cellPadding: { top: pad, bottom: 0, left: pad, right: pad },
-      lineWidth: { top: 0.1, bottom: 0, left: 0.1, right: 0.1 },
-    } })));
-    itemRows.push(values.map((_, column) => ({ content: column === 1 ? line.description : "", styles: {
-      fontSize: Math.max(6, template.size * 0.8),
-      cellPadding: { top: 0.2, bottom: pad, left: pad, right: pad },
-      lineWidth: { top: 0, bottom: 0.1, left: 0.1, right: 0.1 },
-    } })));
+    // A second, smaller row holds the description and unit so long text wraps on its own.
+    rows.push(values.map(content => ({ content, styles: { cellPadding: { top: pad, bottom: 0.3, left: pad, right: pad } } })));
+    rows.push(["", detail, unit, "", ""].map(content => ({ content, styles: {
+      ...ruled, fontSize: small, textColor: MUTED, cellPadding: { top: 0, bottom: pad, left: pad, right: pad },
+    } }) as CellInput));
   }
   autoTable(pdf, {
-    startY: headerEnd + 5,
-    head: [["#", "Item / description", "Qty", "Unit", "Rate", "Amount"]],
-    body: itemRows,
+    startY: y + 2, margin, theme: "plain",
+    head: [["#", "Description", "Qty", "Rate", "Amount"]],
+    body: rows,
+    styles: { font: template.font, fontSize: size, textColor: template.textColor, cellPadding: pad, valign: "top" },
+    headStyles: { fillColor: headFill, textColor: readableOn(headFill), fontStyle: "normal", fontSize: size + 0.5, cellPadding: { top: pad * 0.9, bottom: pad * 0.9, left: pad, right: pad } },
+    columnStyles: {
+      0: { cellWidth: width * 0.06 },
+      2: { halign: "right", cellWidth: width * 0.15 },
+      3: { halign: "right", cellWidth: width * 0.15 },
+      4: { halign: "right", cellWidth: width * 0.17 },
+    },
     didParseCell: ({ section, column, cell }) => {
-      if (section === "body" && column.index >= 4) cell.styles.font = currencyFont;
+      if (section === "head" && column.index >= 2) cell.styles.halign = "right";
     },
-    theme: "grid",
-    styles: { ...base, cellPadding: pad },
-    headStyles: { ...label, fillColor: template.tableFill, lineColor: 190, lineWidth: 0.15 },
-
-    columnStyles: { 0: { halign: "center", cellWidth: width * 0.06 }, 2: { halign: "right", cellWidth: width * 0.09 }, 3: { cellWidth: width * 0.09 }, 4: { halign: "right", cellWidth: width * 0.20 }, 5: { halign: "right", cellWidth: width * 0.21 } },
-    margin,
   });
 
-  let y = (pdf as typeof pdf & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 100;
-  const totalsRows = [
-    ["Subtotal", pdfMoney(document.subtotal)],
-    ...(totals.discountAmount ? [[discountLabel(totals.discountType, document.discountValue), `-${pdfMoney(totals.discountAmount)}`]] : []),
-    ...(document.rewardDiscount ? [["Rewards redeemed", `-${pdfMoney(document.rewardDiscount)}`]] : []),
-    ["Total", pdfMoney(document.total)],
-    ...(typeof document.paidAmount === "number" ? [["Down payment / payments", `-${pdfMoney(document.paidAmount)}`], ["Balance due", pdfMoney(Math.max(0, document.total - document.paidAmount))]] : []),
+  // Totals, right-aligned; Balance Due sits on a shaded bar.
+  type Total = { label: string; value: string; bold?: boolean; red?: boolean; bar?: boolean };
+  const totalRows: Total[] = [
+    { label: "Sub Total", value: amount(document.subtotal) },
+    ...(totals.discountAmount ? [{ label: discountLabel(totals.discountType, document.discountValue), value: "(-) " + amount(totals.discountAmount) }] : []),
+    ...(document.rewardDiscount ? [{ label: "Rewards Redeemed", value: "(-) " + amount(document.rewardDiscount) }] : []),
+    { label: "Total", value: currency(document.total), bold: true },
+    ...(paid ? [{ label: "Payment Made", value: "(-) " + amount(paid), red: true }] : []),
+    ...(isInvoice ? [{ label: "Balance Due", value: currency(Math.max(0, document.total - paid)), bold: true, bar: true }] : []),
   ];
-  y += 2;
+  const totalsWidth = width * 0.5;
   autoTable(pdf, {
-    startY: y,
-    body: totalsRows,
-    theme: "plain",
-    tableWidth: Math.min(width, 82),
-    pageBreak: "avoid",
-    margin: { ...margin, left: pageWidth - margin.right - Math.min(width, 82) },
-    styles: { ...base, cellPadding: { top: 0.55, bottom: 0.55, left: 2, right: 2 } },
-    columnStyles: { 0: label, 1: { halign: "right" } },
-    didParseCell: (hook) => {
-      if (hook.column.index === 1) hook.cell.styles.font = currencyFont;
-      if (["Total", "Balance due"].includes(totalsRows[hook.row.index][0])) {
-        hook.cell.styles.fontStyle = "bold";
-        hook.cell.styles.textColor = template.labelColor;
-      }
-      if (totalsRows[hook.row.index][0] === "Balance due") hook.cell.styles.fontSize = template.size + 4;
+    startY: end() + 1, theme: "plain", pageBreak: "avoid",
+    tableWidth: totalsWidth, margin: { ...margin, left: right - totalsWidth },
+    body: totalRows.map(row => [row.label, row.value]),
+    styles: { font: template.font, fontSize: size + 0.5, textColor: template.textColor, halign: "right", cellPadding: { top: 2.4 * k * k, bottom: 2.4 * k * k, left: pad, right: pad } },
+    columnStyles: { 1: { cellWidth: totalsWidth * 0.48 } },
+    didParseCell: ({ row, column, cell }) => {
+      const total = totalRows[row.index];
+      if (total.bold) { cell.styles.fontStyle = "bold"; cell.styles.textColor = template.labelColor; }
+      // The peso subset only covers the sign and digits, so it is used only on peso amounts.
+      if (column.index === 1 && total.value.startsWith("₱")) cell.styles.font = currencyFont;
+      if (total.red && column.index === 1) cell.styles.textColor = PAYMENT_RED;
+      if (total.bar) { cell.styles.fillColor = BALANCE_FILL; cell.styles.cellPadding = { top: 3.4 * k * k, bottom: 3.4 * k * k, left: pad, right: pad }; }
     },
   });
+  y = end();
 
-  y = (pdf as typeof pdf & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y;
-  if (type === "Invoice" && document.paidAmount) {
-    const paid = document.payments ?? [];
+  // Payments received against this invoice.
+  if (isInvoice && paid) {
+    const records = [...(document.payments ?? [])].sort((a, b) => a.paymentDate.localeCompare(b.paymentDate));
     // Staff only receive their own payment records, so show any remainder as one line.
-    const other = document.paidAmount - paid.reduce((sum, p) => sum + p.amount, 0);
+    const other = paid - records.reduce((sum, p) => sum + p.amount, 0);
+    // The heading is a head row, so it always moves to a new page together with the table.
     autoTable(pdf, {
-      startY: y + 6, margin, theme: "plain", styles: { ...base, cellPadding: 0.8 }, headStyles: label,
-      head: [["PAYMENT DATE", "METHOD", "AMOUNT"]],
-      body: [
-        ...[...paid].sort((a, b) => a.paymentDate.localeCompare(b.paymentDate)).map(p => [displayDate(p.paymentDate), p.method, pdfMoney(p.amount)]),
-        ...(other > 0 ? [["-", "Other payments", pdfMoney(other)]] : []),
+      startY: y + 7 * k, margin, theme: "plain", pageBreak: "avoid",
+      head: [
+        [{ content: "Payments Received :", colSpan: 3, styles: { fillColor: false, textColor: template.textColor, fontSize: size + 0.5, lineWidth: 0, cellPadding: { top: 0, bottom: 1.5, left: 0, right: 0 } } }],
+        ["Payment Date", "Method", "Amount"],
       ],
-      didParseCell: ({ section, column, cell }) => {
-        if (column.index === 2) {
-          cell.styles.halign = "right";
-          if (section === "body") cell.styles.font = currencyFont;
-        }
+      body: [
+        ...records.map(p => [displayDate(p.paymentDate), p.method, amount(p.amount)]),
+        ...(other > 0 ? [["—", "Other payments", amount(other)]] : []),
+      ],
+      styles: { font: template.font, fontSize: size, textColor: template.textColor, cellPadding: { top: 1.8 * k, bottom: 1.8 * k, left: pad, right: pad }, lineWidth: { bottom: 0.2, top: 0, left: 0, right: 0 }, lineColor: RULE },
+      headStyles: { fillColor: "#f2f2f2", textColor: template.labelColor, fontStyle: "normal" },
+      columnStyles: { 2: { halign: "right", cellWidth: width * 0.25 } },
+      didParseCell: ({ section, row, column, cell }) => {
+        if (section === "head" && row.index === 1 && column.index === 2) cell.styles.halign = "right";
       },
     });
     y = end();
   }
-  const sections = [
-    ...(document.terms ? [["TERMS & CONDITIONS", document.terms]] : []),
-    ...(organization.paymentInstructions ? [["PAYMENT INSTRUCTIONS", organization.paymentInstructions]] : []),
-  ];
-  for (const [heading, content] of sections) {
-    autoTable(pdf, {
-      startY: y + 8, margin, theme: "plain",
-      head: [[heading]], body: [[content]], styles: base, headStyles: label,
 
-    });
-    y = (pdf as typeof pdf & { lastAutoTable: { finalY: number } }).lastAutoTable.finalY;
-  }
-  if (type === "Invoice" && document.status !== "void") {
+  // Notes, in the "Label :" then muted text style.
+  const notes = [
+    ...(document.terms ? [["Terms & Conditions :", document.terms]] : []),
+    ...(organization.paymentInstructions ? [["Payment Instructions :", organization.paymentInstructions]] : []),
+  ];
+  for (const [heading, content] of notes) {
     autoTable(pdf, {
-      startY: y + 12, margin, theme: "plain", styles: base, pageBreak: "avoid",
-      body: [["______________________\nReceived by (name and signature)", "______________________\nDate received"]],
+      startY: y + 7 * k, margin, theme: "plain", pageBreak: "avoid", showHead: "firstPage",
+      head: [[heading]], body: [[content]],
+      styles: { font: template.font, fontSize: size, textColor: MUTED, cellPadding: { top: 0.8, bottom: 0.8, left: 0, right: 0 } },
+      headStyles: { textColor: template.textColor, fontStyle: "normal", fontSize: size + 0.5 },
+    });
+    y = end();
+  }
+
+  if (isInvoice && document.status !== "void") {
+    // Signature lines are drawn, not typed, so they never wrap on narrow paper.
+    autoTable(pdf, {
+      startY: y + (k < 1 ? 6 : 16), margin, theme: "plain", pageBreak: "avoid",
+      styles: { font: template.font, fontSize: size, textColor: MUTED, cellPadding: { top: 1.2, bottom: 0, left: 0, right: 0 } },
+      columnStyles: { 0: { cellWidth: width * 0.5 } },
+      body: [["Received by (name and signature)", "Date received"]],
+      didDrawCell: ({ cell }) => {
+        pdf.setDrawColor(150);
+        pdf.setLineWidth(0.2);
+        pdf.line(cell.x, cell.y, cell.x + Math.min(cell.width - 6, width * 0.42), cell.y);
+      },
     });
   }
   pdf.setProperties({ title: `${type} ${document.number}` });

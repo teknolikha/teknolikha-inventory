@@ -243,7 +243,7 @@ export default function InvoiceApp({ initialData }: { initialData: AppSnapshot }
     setError(null);
   }
 
-  async function outputDocument(record: Invoice | Quote, mode: "print" | "download") {
+  async function outputDocument(record: Invoice | Quote, mode: "print" | "download" | "png") {
     const popup = mode === "print" ? window.open("", "_blank") : null;
     if (mode === "print" && !popup) {
       setError("Allow pop-ups to open the printable PDF.");
@@ -268,11 +268,15 @@ export default function InvoiceApp({ initialData }: { initialData: AppSnapshot }
       }));
       const pdf = buildDocumentPdf(type, { ...record, date: isInvoice ? record.invoiceDate : record.quoteDate, payments: data.payments.filter(p => isInvoice && p.invoiceId === record.id) },
           data.organization, customerById.get(record.customerId), lines, logo);
+      const filename = type.toLowerCase() + "-" + record.number;
       if (popup) showPrintablePdf(popup, pdf.output("blob"), type + " " + record.number);
-      else pdf.save(type.toLowerCase() + "-" + record.number + ".pdf");
+      else if (mode === "png") {
+        const { pdfToPng, saveBlob } = await import("../lib/document-png");
+        saveBlob(await pdfToPng(pdf.output("arraybuffer")), filename + ".png");
+      } else pdf.save(filename + ".pdf");
     } catch {
       popup?.close();
-      setError("Unable to create the PDF. Please try again.");
+      setError(mode === "png" ? "Unable to create the PNG. Please try again." : "Unable to create the PDF. Please try again.");
     }
   }
 
@@ -363,10 +367,10 @@ export default function InvoiceApp({ initialData }: { initialData: AppSnapshot }
           {view === "dashboard" ? <Dashboard data={data} period={period} setPeriod={setPeriod} setView={view => { setFocus(null); chooseView(view); }} onFocus={(label, ids) => { chooseView("invoices"); setFocus({ label, ids }); }} onNewOrder={() => setModal({ kind: "invoice" })} onNewExpense={() => setModal({ kind: "expense" })} /> : null}
           {view === "customers" ? <CustomersView invoices={data.invoices} customers={data.customers.filter(customer => customer.id !== WALK_IN_ID)} onAdd={() => setModal({ kind: "customer" })} onEdit={(id) => setModal({ kind: "customer", id })} onDelete={(id) => mutate("deleteCustomer", { id }, "Customer deleted")} /> : null}
           {view === "items" ? <ItemsView items={data.items} onAdd={() => setModal({ kind: "item" })} onEdit={(id) => setModal({ kind: "item", id })} onDelete={(id) => mutate("deleteItem", { id }, "Item deleted")} /> : null}
-          {view === "quotes" ? <QuotesView quotes={data.quotes} customers={customerById} onAdd={() => setModal({ kind: "quote" })} onEdit={(id) => setModal({ kind: "quote", id })} onDelete={(id) => mutate("deleteQuote", { id }, "Quote deleted")} onApprove={(id) => mutate("saveQuote", quotePayload(data, id, "approved"), "Quote approved")} onConvert={(id) => mutate("convertQuote", { id }, "Quote converted into an invoice")} onPrint={(id) => { const q = data.quotes.find((entry) => entry.id === id); if (q) void outputDocument(q, "print"); }} onDownload={(id) => { const q = data.quotes.find((entry) => entry.id === id); if (q) void outputDocument(q, "download"); }} /> : null}
+          {view === "quotes" ? <QuotesView quotes={data.quotes} customers={customerById} onAdd={() => setModal({ kind: "quote" })} onEdit={(id) => setModal({ kind: "quote", id })} onDelete={(id) => mutate("deleteQuote", { id }, "Quote deleted")} onApprove={(id) => mutate("saveQuote", quotePayload(data, id, "approved"), "Quote approved")} onConvert={(id) => mutate("convertQuote", { id }, "Quote converted into an invoice")} onPrint={(id) => { const q = data.quotes.find((entry) => entry.id === id); if (q) void outputDocument(q, "print"); }} onDownload={(id, format) => { const q = data.quotes.find((entry) => entry.id === id); if (q) void outputDocument(q, format === "png" ? "png" : "download"); }} /> : null}
           {view === "invoices" ? <InvoicesView focus={focus} onClearFocus={() => setFocus(null)} savedColumns={data.member.invoiceColumns} onSaveColumns={columns => mutate("saveInvoiceColumns", { columns }, "Invoice columns saved")} archived={data.archivedYears} admin={data.member.role === "admin"} busy={busy}
             onArchive={(year, close) => mutate(close ? "archiveYear" : "reopenYear", { year }, close ? "Invoice year archived" : "Invoice year reopened")}
-            onStage={(invoice, stage) => mutate("updateOrderProgress", { id: invoice.id, previous: invoice.orderProgress, stage }, "Order progress updated")} onMarkSent={(id) => mutate("markInvoiceSent", { id }, "Invoice marked as sent")} onDuplicate={(copyId) => setModal({ kind: "invoice", copyId })} onHistory={openHistory} invoices={data.invoices} customers={customerById} onAdd={() => setModal({ kind: "invoice" })} onEdit={(id) => setModal({ kind: "invoice", id })} onDelete={(id) => mutate("deleteInvoice", { id }, "Draft invoice deleted")} onVoid={(id) => mutate("voidInvoice", { id }, "Invoice voided")} onPayment={(id) => setModal({ kind: "payment", invoiceId: id })} onPrint={(id) => { const invoice = data.invoices.find((entry) => entry.id === id); if (invoice) void outputDocument(invoice, "print"); }} onDownload={(id) => { const invoice = data.invoices.find((entry) => entry.id === id); if (invoice) void outputDocument(invoice, "download"); }} /> : null}
+            onStage={(invoice, stage) => mutate("updateOrderProgress", { id: invoice.id, previous: invoice.orderProgress, stage }, "Order progress updated")} onMarkSent={(id) => mutate("markInvoiceSent", { id }, "Invoice marked as sent")} onDuplicate={(copyId) => setModal({ kind: "invoice", copyId })} onHistory={openHistory} invoices={data.invoices} customers={customerById} onAdd={() => setModal({ kind: "invoice" })} onEdit={(id) => setModal({ kind: "invoice", id })} onDelete={(id) => mutate("deleteInvoice", { id }, "Draft invoice deleted")} onVoid={(id) => mutate("voidInvoice", { id }, "Invoice voided")} onPayment={(id) => setModal({ kind: "payment", invoiceId: id })} onPrint={(id) => { const invoice = data.invoices.find((entry) => entry.id === id); if (invoice) void outputDocument(invoice, "print"); }} onDownload={(id, format) => { const invoice = data.invoices.find((entry) => entry.id === id); if (invoice) void outputDocument(invoice, format === "png" ? "png" : "download"); }} /> : null}
           {view === "rewards" && <RewardsView error={error} data={data} busy={busy} onRedeem={(payload) => mutate("redeemRewards", payload, "Rewards applied to invoice")} />}
           {view === "expenses" ? <ExpensesView team={data.member.role === "admin" ? data.users : undefined} expenses={data.expenses} categories={categoryById} onAdd={() => setModal({ kind: "expense" })} onEdit={(id) => setModal({ kind: "expense", id })} onDelete={(id) => mutate("deleteExpense", { id }, "Expense deleted")} /> : null}
           {view === "payments" && <PaymentsView data={data} />}
@@ -596,7 +600,7 @@ function ItemsView({ items, onAdd, onEdit, onDelete }: { items: Item[]; onAdd: (
   </div>;
 }
 
-function QuotesView({ quotes, customers, onAdd, onEdit, onDelete, onApprove, onConvert, onPrint, onDownload }: { quotes: Quote[]; customers: Map<string, Customer>; onAdd: () => void; onEdit: (id: string) => void; onDelete: (id: string) => void; onApprove: (id: string) => void; onConvert: (id: string) => void; onPrint: (id: string) => void; onDownload: (id: string) => void }) {
+function QuotesView({ quotes, customers, onAdd, onEdit, onDelete, onApprove, onConvert, onPrint, onDownload }: { quotes: Quote[]; customers: Map<string, Customer>; onAdd: () => void; onEdit: (id: string) => void; onDelete: (id: string) => void; onApprove: (id: string) => void; onConvert: (id: string) => void; onPrint: (id: string) => void; onDownload: (id: string, format?: "pdf" | "png") => void }) {
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
   const term = search.trim().toLocaleLowerCase();
@@ -621,6 +625,7 @@ function QuotesView({ quotes, customers, onAdd, onEdit, onDelete, onApprove, onC
   ]} actions={q => <ListActions label={`Actions for ${q.number}`} options={[
     { label: "Print quote", run: () => onPrint(q.id) },
     { label: "Download PDF", run: () => onDownload(q.id) },
+      { label: "Download PNG", run: () => onDownload(q.id, "png") },
     ...(!q.convertedInvoiceId ? [
       ...(q.status !== "declined" ? [{ label: "Convert to invoice", run: () => onConvert(q.id) }] : []),
       ...(q.status !== "approved" ? [{ label: "Approve quote", run: () => onApprove(q.id) }] : []),
@@ -655,7 +660,7 @@ function InvoicesView({ focus, onClearFocus, savedColumns, onSaveColumns, archiv
   archived: number[]; admin: boolean; busy: boolean;
   onStage: (invoice: Invoice, stage: string) => void;
   onArchive: (year: number, close: boolean) => void;
-  onMarkSent: (id: string) => void; onDuplicate: (id: string) => void; onHistory: (id: string) => void; invoices: Invoice[]; customers: Map<string, Customer>; onAdd: () => void; onEdit: (id: string) => void; onDelete: (id: string) => void; onVoid: (id: string) => void; onPayment: (id: string) => void; onPrint: (id: string) => void; onDownload: (id: string) => void }) {
+  onMarkSent: (id: string) => void; onDuplicate: (id: string) => void; onHistory: (id: string) => void; invoices: Invoice[]; customers: Map<string, Customer>; onAdd: () => void; onEdit: (id: string) => void; onDelete: (id: string) => void; onVoid: (id: string) => void; onPayment: (id: string) => void; onPrint: (id: string) => void; onDownload: (id: string, format?: "pdf" | "png") => void }) {
   // Ignore saved columns that no longer exist, so the rest of the choice is kept.
   const known = savedColumns?.filter(key => allInvoiceColumns.includes(key));
   const selected = validInvoiceColumns(known) ? known : allInvoiceColumns;
@@ -782,6 +787,7 @@ function InvoicesView({ focus, onClearFocus, savedColumns, onSaveColumns, archiv
               <DropdownMenu.Separator className="my-1 h-px bg-slate-200" />
               <DropdownMenu.Item className={menuItem} onSelect={() => onPrint(invoice.id)}>Print invoice</DropdownMenu.Item>
               <DropdownMenu.Item className={menuItem} onSelect={() => onDownload(invoice.id)}>Download PDF</DropdownMenu.Item>
+              <DropdownMenu.Item className={menuItem} onSelect={() => onDownload(invoice.id, "png")}>Download PNG</DropdownMenu.Item>
               <DropdownMenu.Item className={menuItem} onSelect={() => onDuplicate(invoice.id)}>Duplicate order</DropdownMenu.Item>
               {invoice.status !== "void" && <DropdownMenu.Item className={menuItem} onSelect={() => onEdit(invoice.id)}>Edit invoice</DropdownMenu.Item>}
               {invoice.status === "draft" && <DropdownMenu.Item className={`${menuItem} text-rose-700`} onSelect={() => {
