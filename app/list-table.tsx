@@ -1,5 +1,72 @@
-import { useState, type ReactNode } from "react";
+import { useState, useSyncExternalStore, type ReactNode } from "react";
 import { DropdownMenu } from "radix-ui";
+import { ChevronLeft, ChevronRight, Settings } from "lucide-react";
+
+// Rows per page, shared by every list and remembered in this browser.
+export const PAGE_SIZES = [10, 20, 25, 50, 100];
+const DEFAULT_PAGE_SIZE = 20;
+const PAGE_SIZE_KEY = "teknolikha.pageSize";
+const pageSizeListeners = new Set<() => void>();
+function readPageSize() {
+  const saved = Number(window.localStorage.getItem(PAGE_SIZE_KEY));
+  return PAGE_SIZES.includes(saved) ? saved : DEFAULT_PAGE_SIZE;
+}
+export function usePageSize() {
+  const size = useSyncExternalStore(listener => {
+    pageSizeListeners.add(listener);
+    return () => { pageSizeListeners.delete(listener); };
+  }, readPageSize, () => DEFAULT_PAGE_SIZE);
+  const setSize = (next: number) => {
+    window.localStorage.setItem(PAGE_SIZE_KEY, String(next));
+    pageSizeListeners.forEach(listener => listener());
+  };
+  return [size, setSize] as const;
+}
+
+export function Pager({ label, start, count, size, onSize, hasPrev, hasNext, onPrev, onNext }: {
+  label: string;
+  start: number;
+  count: number;
+  size: number;
+  onSize: (size: number) => void;
+  hasPrev: boolean;
+  hasNext: boolean;
+  onPrev: () => void;
+  onNext: () => void;
+}) {
+  const arrow = "inline-flex h-7 w-7 items-center justify-center rounded-md text-brand-strong hover:bg-brand-tint disabled:cursor-not-allowed disabled:text-slate-300 disabled:hover:bg-transparent";
+  return <nav aria-label={`${label} pages`} className="flex justify-end">
+    <div className="inline-flex items-stretch overflow-hidden rounded-lg border border-slate-200 bg-white text-sm text-slate-700 shadow-sm">
+      <label className="flex cursor-pointer items-center gap-1.5 bg-slate-50 py-1.5 pl-3 pr-1 hover:bg-slate-100">
+        <Settings size={15} className="text-slate-400" aria-hidden="true" />
+        <span className="sr-only">Rows per page</span>
+        <select value={size} onChange={e => onSize(Number(e.target.value))} className="cursor-pointer appearance-none bg-transparent pr-2 outline-none focus-visible:underline">
+          {PAGE_SIZES.map(option => <option key={option} value={option}>{option} per page</option>)}
+        </select>
+      </label>
+      <div className="flex items-center gap-1 border-l border-slate-200 px-1.5">
+        <button type="button" className={arrow} disabled={!hasPrev} onClick={onPrev} aria-label="Previous page"><ChevronLeft size={16} /></button>
+        <span className="min-w-16 text-center tabular-nums" aria-live="polite">{count ? `${start + 1} - ${start + count}` : "0"}</span>
+        <button type="button" className={arrow} disabled={!hasNext} onClick={onNext} aria-label="Next page"><ChevronRight size={16} /></button>
+      </div>
+    </div>
+  </nav>;
+}
+
+// Splits an already filtered and sorted list into pages and returns the pager for it.
+export function usePaging<T>(rows: T[], label: string) {
+  const [size, setSize] = usePageSize();
+  const [requested, setPage] = useState(0);
+  const last = Math.max(0, Math.ceil(rows.length / size) - 1);
+  const page = Math.min(requested, last);
+  const start = page * size;
+  const pageRows = rows.slice(start, start + size);
+  const pager = <Pager label={label} start={start} count={pageRows.length} size={size}
+    onSize={next => { setSize(next); setPage(0); }}
+    hasPrev={page > 0} hasNext={page < last}
+    onPrev={() => setPage(page - 1)} onNext={() => setPage(page + 1)} />;
+  return { pageRows, pager };
+}
 
 type Column<T> = {
   label: string;
@@ -25,7 +92,8 @@ export function ListTable<T extends { id: string }>({ label, rows, columns, newe
     const order = typeof a === "number" && typeof b === "number" ? a - b : collator.compare(String(a), String(b));
     return sort.ascending ? order : -order;
   });
-  return <div role={swipeable ? "region" : undefined} aria-label={swipeable ? `Scrollable ${label} list` : undefined}
+  const { pageRows, pager } = usePaging(sorted, label);
+  return <div className="space-y-3"><div role={swipeable ? "region" : undefined} aria-label={swipeable ? `Scrollable ${label} list` : undefined}
     tabIndex={swipeable ? 0 : undefined}
     className={`min-w-0 overflow-x-auto rounded-xl border border-slate-200 bg-white ${swipeable ? "list-table-scroll relative w-full max-w-full overscroll-x-contain" : ""}`}>
     <table aria-label={label} className={`${swipeable ? "min-w-[720px] " : ""}w-full border-collapse text-left text-xs text-slate-700`}>
@@ -39,14 +107,14 @@ export function ListTable<T extends { id: string }>({ label, rows, columns, newe
           </button>
         </th>)}<th scope="col"><span className="sr-only">Actions</span></th></tr>
       </thead>
-      <tbody className="row-stagger divide-y divide-slate-100">{sorted.map(row => <tr key={row.id} className="hover:bg-slate-50">
+      <tbody className="row-stagger divide-y divide-slate-100">{pageRows.map(row => <tr key={row.id} className="hover:bg-slate-50">
         {columns.map(col => <td data-label={col.label} key={col.label} className={`px-3 py-3 ${col.numeric ? "whitespace-nowrap text-right tabular-nums" : ""}`}>
           {col.render ? col.render(row) : col.value(row)}
         </td>)}
         <td className="whitespace-nowrap px-2 text-right">{actions(row)}</td>
       </tr>)}</tbody>
     </table>
-  </div>;
+  </div>{pager}</div>;
 }
 
 export function ListActions({ label, options }: {

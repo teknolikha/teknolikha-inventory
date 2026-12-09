@@ -51,7 +51,7 @@ export default function SetupPage() {
         {complete ? (
           <div className="space-y-5">
             <p className="rounded-lg bg-emerald-50 px-3 py-3 text-sm leading-6 text-emerald-800">
-              Your Administrator account is ready. Sign in to start using Teknolikha Invoice Center.
+              Your Administrator account is ready. Sign in to start using Teknolikha Business Center.
             </p>
             <a
               className="block w-full rounded-lg bg-brand px-4 py-2.5 text-center text-sm font-semibold text-white transition hover:bg-brand-strong"

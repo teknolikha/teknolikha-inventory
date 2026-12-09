@@ -1,4 +1,4 @@
-# Teknolikha Invoice Center
+# Teknolikha Business Center
 
 An internal invoicing app for Teknolikha. It supports Philippine business details, customer and item management, quotations, invoices, expenses, sales/receipt/expense summaries, and polished PDF or print-ready invoice views.
 

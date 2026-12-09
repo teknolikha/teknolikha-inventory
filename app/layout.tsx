@@ -8,7 +8,7 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: "Teknolikha Invoice Center",
+  title: "Teknolikha Business Center",
   description: "Private invoicing, quotations, payments, and expenses for Teknolikha.",
   icons: {
     icon: "/favicon.svg?v=teknolikha",

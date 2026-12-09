@@ -35,7 +35,7 @@ import { WALK_IN_ID, WALK_IN_NAME } from "../lib/walk-in";
 import { InvoiceItemPicker } from "./invoice-item-picker";
 import { EntryPopup } from "./entry-popup";
 import { invoiceColumns, allInvoiceColumns, validInvoiceColumns, type InvoiceColumn } from "../lib/invoice-columns";
-import { ListActions, ListTable } from "./list-table";
+import { ListActions, ListTable, usePaging } from "./list-table";
 import { LogsView, ReportsView } from "./activity-views";
 import { RewardsView } from "./rewards-view";
 import { loadDocumentLogo, showPrintablePdf } from "../lib/document-print";
@@ -326,7 +326,7 @@ export default function InvoiceApp({ initialData }: { initialData: AppSnapshot }
           </div>
           <div>
             <p className="text-[10px] font-bold uppercase tracking-[0.17em] text-brand-soft">Teknolikha</p>
-            <p className="mt-0.5 text-sm font-semibold text-white">Invoice Center</p>
+            <p className="mt-0.5 text-sm font-semibold text-white">Business Center</p>
           </div>
           <button onClick={() => setMobileOpen(false)} className="ml-auto p-2 text-white/70 lg:hidden" aria-label="Close navigation"><X size={18} /></button>
         </div>
@@ -721,6 +721,7 @@ function InvoicesView({ focus, onClearFocus, savedColumns, onSaveColumns, archiv
     const comparison = typeof a === "number" && typeof b === "number" ? a - b : invoiceCollator.compare(String(a), String(b));
     return sort.ascending ? comparison : -comparison;
   });
+  const { pageRows: pageInvoices, pager } = usePaging(visibleInvoices, "Invoices");
   return <div className="min-w-0 space-y-3">
     {focus && <p className="flex flex-wrap items-center gap-3 rounded-xl bg-sky-50 px-3 py-2 text-sm text-sky-900">Showing: {focus.label}<button className="font-bold underline" onClick={onClearFocus}>Show all</button></p>}
     <div className="flex flex-wrap items-end gap-2">
@@ -780,7 +781,7 @@ function InvoicesView({ focus, onClearFocus, savedColumns, onSaveColumns, archiv
             </th>
           ))}<th scope="col"><span className="sr-only">Actions</span></th></tr>
         </thead>
-        <tbody className="row-stagger divide-y divide-slate-100">{visibleInvoices.map((invoice) => {
+        <tbody className="row-stagger divide-y divide-slate-100">{pageInvoices.map((invoice) => {
     const canPay = !["paid", "void"].includes(invoice.status);
     const menuItem = "flex min-h-9 cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm outline-none data-[highlighted]:bg-slate-100";
     return (
@@ -827,7 +828,9 @@ function InvoicesView({ focus, onClearFocus, savedColumns, onSaveColumns, archiv
         </td>
       </tr>
     );
-  })}</tbody></table></div>}</div>;
+  })}</tbody></table></div>}
+    {visibleInvoices.length > 0 && pager}
+  </div>;
 }
 
 function ExpensesView({ team, expenses, categories, onAdd, onEdit, onDelete }: { team?: AppSnapshot["users"]; expenses: Expense[]; categories: Map<string, AppSnapshot["expenseCategories"][number]>; onAdd: () => void; onEdit: (id: string) => void; onDelete: (id: string) => void }) {

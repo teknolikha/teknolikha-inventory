@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { AppSnapshot } from "../lib/invoice-data";
 import { purchaseReport } from "../lib/purchase-report";
+import { Pager, usePageSize } from "./list-table";
 
 const money = (c: number) => (c / 100).toLocaleString("en-PH", { style: "currency", currency: "PHP" });
 const dateTime = new Intl.DateTimeFormat("en-PH", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Manila" });
@@ -25,10 +26,11 @@ type LogPage = {
 export function LogsView() {
   const [filters, setFilters] = useState({ from: "", to: "", actor: "", action: "", q: "" });
   const [page, setPage] = useState(0);
+  const [size, setSize] = usePageSize();
   const [version, refresh] = useState(0);
   const [result, setResult] = useState<{ key: string; data?: LogPage; error?: string }>();
   const [options, setOptions] = useState<Pick<LogPage, "types" | "actors">>({ types: [], actors: [] });
-  const key = new URLSearchParams({ ...filters, view: "logs", page: String(page) }).toString();
+  const key = new URLSearchParams({ ...filters, view: "logs", page: String(page), size: String(size) }).toString();
   useEffect(() => {
     const controller = new AbortController();
     (async () => {
@@ -61,8 +63,9 @@ export function LogsView() {
         <thead><tr>{["Date and time (PH)", "User", "Transaction type", "Details", "Amount"].map(label => <th key={label}>{label}</th>)}</tr></thead>
         <tbody className="row-stagger">{current.data?.rows.map(row => <tr key={row.id}><td>{dateTime.format(new Date(row.createdAt))}</td><td>{row.actorName}</td><td>{row.action}</td><td>{row.reference}</td><td className="whitespace-nowrap">{row.amount === null ? "—" : money(row.amount)}</td></tr>)}</tbody>
       </table></div>{!current.data?.rows.length && <p className="p-4 text-sm">No transactions match these filters.</p>}</div>}
-    <div className="flex items-center gap-3"><button className={button} disabled={!page} onClick={() => setPage(p => p - 1)}>Previous</button>
-      <span className="text-sm">Page {page + 1}</span><button className={button} disabled={!current?.data?.more} onClick={() => setPage(p => p + 1)}>Next</button></div>
+    <Pager label="Transaction log" start={page * size} count={current?.data?.rows.length ?? 0} size={size}
+      onSize={next => { setSize(next); setPage(0); }} hasPrev={page > 0} hasNext={!!current?.data?.more}
+      onPrev={() => setPage(p => p - 1)} onNext={() => setPage(p => p + 1)} />
   </div>;
 }
 

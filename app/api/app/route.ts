@@ -135,7 +135,7 @@ async function currentIdentity() {
   const session = await auth();
   const user = session?.user;
   if (!user?.id || !user.email) {
-    throw new AppAccessError("Please sign in to access Teknolikha Invoice Center.");
+    throw new AppAccessError("Please sign in to access Teknolikha Business Center.");
   }
 
   return {
@@ -637,7 +637,8 @@ export async function GET(request?: Request) {
     const identity = await currentIdentity();
     const query = request && new URL(request.url).searchParams;
     if (query?.get("view") === "logs") {
-      const LOG_PAGE_SIZE = 20;
+      const requestedSize = Number(query.get("size"));
+      const LOG_PAGE_SIZE = [10, 20, 25, 50, 100].includes(requestedSize) ? requestedSize : 20;
       const member = await ensureMember(identity);
       await requireAdmin(member);
       const page = Math.max(0, Math.min(1000000, Math.floor(Number(query.get("page")) || 0)));

@@ -53,7 +53,7 @@ export default function LoginPage() {
             Teknolikha
           </p>
           <h1 className="mt-2 text-3xl font-bold tracking-tight text-slate-950">
-            Sign in to billing
+            Sign in to Business Center
           </h1>
           <p className="mt-2 text-sm leading-6 text-slate-600">
             Use your staff account to manage quotes, invoices, and expenses.
