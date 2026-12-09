@@ -129,12 +129,12 @@ function statusTone(status: string) {
 }
 
 const invoiceColors: Partial<Record<string, { row: string; badge: string }>> = {
-  overdue: { row: "border-l-red-600 bg-red-50/40", badge: "bg-red-100 text-red-800 ring-red-600/20" },
-  draft: { row: "border-l-orange-500 bg-orange-50/40", badge: "bg-orange-100 text-orange-800 ring-orange-600/20" },
-  sent: { row: "border-l-green-600 bg-green-50/40", badge: "bg-green-100 text-green-800 ring-green-600/20" },
-  paid: { row: "border-l-blue-600 bg-blue-50/40", badge: "bg-blue-100 text-blue-800 ring-blue-600/20" },
-  void: { row: "border-l-rose-500 bg-rose-50/40", badge: "bg-rose-50 text-rose-700 ring-rose-600/15" },
-  partially_paid: { row: "border-l-sky-500 bg-sky-50/40", badge: "bg-sky-50 text-sky-700 ring-sky-600/15" },
+  overdue: { row: "border-l-red-600 bg-red-50/40", badge: "text-red-700" },
+  draft: { row: "border-l-orange-500 bg-orange-50/40", badge: "text-orange-600" },
+  sent: { row: "border-l-green-600 bg-green-50/40", badge: "text-green-700" },
+  paid: { row: "border-l-blue-600 bg-blue-50/40", badge: "text-blue-700" },
+  void: { row: "border-l-rose-500 bg-rose-50/40", badge: "text-rose-600" },
+  partially_paid: { row: "border-l-sky-500 bg-sky-50/40", badge: "text-sky-700" },
 };
 
 function StatusPill({ status, tone = statusTone(status) }: { status: string; tone?: string }) {
@@ -353,11 +353,11 @@ export default function InvoiceApp({ initialData }: { initialData: AppSnapshot }
         <header className="sticky top-0 z-20 flex h-[74px] items-center justify-between border-b border-slate-200/80 bg-paper/85 px-4 backdrop-blur-xl sm:px-7 lg:px-9">
           <div className="flex items-center gap-3"><button onClick={() => setMobileOpen(true)} className="rounded-xl p-2 text-slate-600 hover:bg-white lg:hidden" aria-label="Open navigation"><Menu size={22} /></button><div><p className="hidden text-xs font-semibold text-slate-400 sm:block">{data.organization.name}</p><p className="text-sm font-bold text-slate-800 sm:hidden">{activeTitle.title.replace("Good day, ", "")}</p></div></div>
           <div className="flex items-center gap-2">
-            {view === "customers" ? <button onClick={() => setModal({ kind: "customer" })} className={primaryButton}><Plus size={17} /> <span className="hidden sm:inline">New</span> customer</button> : null}
-            {view === "items" ? <button onClick={() => setModal({ kind: "item" })} className={primaryButton}><Plus size={17} /> <span className="hidden sm:inline">New</span> item</button> : null}
-            {view === "quotes" ? <button onClick={() => setModal({ kind: "quote" })} className={primaryButton}><Plus size={17} /> <span className="hidden sm:inline">New</span> quote</button> : null}
-            {view === "invoices" ? <button onClick={() => setModal({ kind: "invoice" })} className={primaryButton}><Plus size={17} /> <span className="hidden sm:inline">New</span> invoice</button> : null}
-            {view === "expenses" ? <button onClick={() => setModal({ kind: "expense" })} className={primaryButton}><Plus size={17} /> <span className="hidden sm:inline">New</span> expense</button> : null}
+            {view === "customers" ? <button onClick={() => setModal({ kind: "customer" })} className={primaryButton}><Plus size={17} /> New customer</button> : null}
+            {view === "items" ? <button onClick={() => setModal({ kind: "item" })} className={primaryButton}><Plus size={17} /> New item</button> : null}
+            {view === "quotes" ? <button onClick={() => setModal({ kind: "quote" })} className={primaryButton}><Plus size={17} /> New quote</button> : null}
+            {view === "invoices" ? <button onClick={() => setModal({ kind: "invoice" })} className={primaryButton}><Plus size={17} /> New invoice</button> : null}
+            {view === "expenses" ? <button onClick={() => setModal({ kind: "expense" })} className={primaryButton}><Plus size={17} /> New expense</button> : null}
           </div>
         </header>
 
@@ -663,11 +663,11 @@ function QuotesView({ quotes, customers, onAdd, onEdit, onDelete, onApprove, onC
 }
 
 const orderStageColors: Record<(typeof orderStages)[number] | "Untracked", string> = {
-  Untracked: "border-slate-200 bg-slate-100 text-slate-700",
-  Queued: "border-amber-200 bg-amber-50 text-amber-900",
-  "In production": "border-blue-200 bg-blue-50 text-blue-800",
-  "Ready for pickup": "border-violet-200 bg-violet-50 text-violet-800",
-  "Picked up": "border-emerald-200 bg-emerald-50 text-emerald-800",
+  Untracked: "text-slate-500",
+  Queued: "text-orange-600",
+  "In production": "text-blue-700",
+  "Ready for pickup": "text-violet-700",
+  "Picked up": "text-green-700",
 };
 
 function orderStageColor(stage: string) {
@@ -709,7 +709,7 @@ function InvoicesView({ focus, onClearFocus, savedColumns, onSaveColumns, archiv
     (!focus || focus.ids.includes(invoice.id)) &&
     (scope === "all" || (scope === "active" ? isActiveOrder(invoice, archived) : invoice.invoiceDate.slice(0, 4) === scope)) &&
     (!stage || (invoice.status !== "void" && stage === invoice.orderProgress)) &&
-    (filter === "all" || invoice.status === filter) &&
+    (filter === "all" || (filter === "unpaid" ? invoice.status !== "void" && balanceOf(invoice) > 0 : invoice.status === filter)) &&
     (!term || nameOf(invoice).toLocaleLowerCase().includes(term) || invoice.number.toLocaleLowerCase().includes(term)));
   function sortValue(invoice: Invoice) {
     if (sort.key === "customer") return nameOf(invoice);
@@ -733,13 +733,14 @@ function InvoicesView({ focus, onClearFocus, savedColumns, onSaveColumns, archiv
     {admin && selectedYear > 0 && <button disabled={busy} className={secondaryButton} onClick={() => {
       if (window.confirm(isArchived ? `Reopen ${selectedYear} in the active invoice list?` : `Archive ${selectedYear}? Unpaid invoices and unfinished orders stay active. All records are kept.`)) onArchive(selectedYear, !isArchived);
     }}>{isArchived ? "Reopen year" : "Archive year"}</button>}
-    <label className="text-xs font-semibold">Order progress<select className={stage ? `mt-1.5 block rounded-xl border px-3.5 py-2.5 text-sm font-semibold ${orderStageColor(stage)}` : inputClass} value={stage} onChange={e => setStage(e.target.value)}>
+    <label className="text-xs font-semibold">Order progress<select className={stage ? `mt-1.5 block rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-semibold ${orderStageColor(stage)}` : inputClass} value={stage} onChange={e => setStage(e.target.value)}>
       <option value="" className="bg-white text-slate-900">All stages</option>{["Untracked", ...orderStages].map(value => <option key={value} className={orderStageColor(value)}>{value}</option>)}
     </select></label>
     <select aria-label="Filter invoices by status" value={filter}
       className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-800 focus-visible:outline-2"
       onChange={(event) => setFilter(event.target.value)}>
       <option value="all">All invoices</option>
+      <option value="unpaid">Unpaid</option>
       <option value="draft">Draft</option>
       <option value="sent">Sent</option>
       <option value="overdue">Overdue</option>
@@ -789,10 +790,10 @@ function InvoicesView({ focus, onClearFocus, savedColumns, onSaveColumns, archiv
         {selected.includes("invoiceDate") && <td data-label="Date" className="whitespace-nowrap px-3 py-3">{displayDate(invoice.invoiceDate)}</td>}
         {selected.includes("number") && <td data-label="Invoice #" className="whitespace-nowrap px-3 font-semibold"><button className="text-blue-700 hover:underline" title={invoice.subject || invoice.number} onClick={() => invoice.status === "void" ? onHistory(invoice.id) : onEdit(invoice.id)}>{invoice.number}</button></td>}
         {selected.includes("customer") && <td data-label="Customer name" className="px-3 font-medium text-slate-900">{nameOf(invoice)}</td>}
-        {selected.includes("status") && <td data-label="Status" className="whitespace-nowrap px-3"><StatusPill status={invoice.status} tone={invoiceColors[invoice.status]?.badge} /></td>}
+        {selected.includes("status") && <td data-label="Status" className="whitespace-nowrap px-3"><span className={`text-xs font-bold ${invoiceColors[invoice.status]?.badge ?? "text-slate-600"}`}>{statusLabel(invoice.status)}</span></td>}
         {selected.includes("orderProgress") && <td className="whitespace-nowrap px-3">
           <select aria-label={`Order progress for ${invoice.number}`} value={invoice.orderProgress} disabled={busy || invoice.status === "void"}
-            className={`min-h-9 rounded-lg border px-2 text-xs font-semibold focus-visible:outline-2 disabled:cursor-not-allowed ${orderStageColor(invoice.orderProgress)}`} onChange={e => onStage(invoice, e.target.value)}>
+            className={`min-h-9 cursor-pointer rounded-lg border border-transparent bg-transparent px-1 text-xs font-semibold hover:border-slate-200 hover:bg-white focus-visible:outline-2 disabled:cursor-not-allowed disabled:hover:border-transparent ${orderStageColor(invoice.orderProgress)}`} onChange={e => onStage(invoice, e.target.value)}>
             {invoice.orderProgress === "Untracked" && <option className={orderStageColors.Untracked}>Untracked</option>}{orderStages.map(value => <option key={value} className={orderStageColors[value]}>{value}</option>)}
           </select>
         </td>}

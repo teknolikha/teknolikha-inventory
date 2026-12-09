@@ -534,6 +534,16 @@ async function deleteExpense(data: RecordInput, member: AppMember) {
   return removed.expenseDate;
 }
 
+// The transaction log only keeps the last 7 days; older entries are removed whenever
+// a new entry is written or the Logs page is opened.
+const LOG_RETENTION_DAYS = 7;
+async function pruneOldLogs() {
+  await getDb().delete(activityLogs).where(and(
+    eq(activityLogs.organizationId, ORGANIZATION_ID),
+    lt(activityLogs.createdAt, sql`now() - make_interval(days => ${LOG_RETENTION_DAYS})`),
+  ));
+}
+
 async function saveExpenseCategory(data: RecordInput) {
   const db = getDb();
   const id = asId(data.id);
@@ -650,6 +660,7 @@ export async function GET(request?: Request) {
       }
       const org = eq(activityLogs.organizationId, ORGANIZATION_ID);
       const db = getDb();
+      await pruneOldLogs();
       const [rows, types, actors] = await Promise.all([
         db.select().from(activityLogs).where(and(org, actor ? eq(activityLogs.actorId, actor) : undefined,
           action ? eq(activityLogs.action, action) : undefined,
@@ -865,6 +876,7 @@ export async function POST(request: Request) {
         default: throw new AppAccessError("That action is not available.");
       }
       if (event) await log(event, reference, amount);
+      if (event) await pruneOldLogs();
     });
     return Response.json({ snapshot: await getSnapshot(identity), savedId });
   } catch (error) {
