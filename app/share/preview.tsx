@@ -11,9 +11,20 @@ import { loadSharedInvoice, loadSharedJobOrder, loadSharedQuote } from "./load";
 // as a link is copied, so it is ready before the link is pasted in Messenger.
 
 export type Kind = "invoices" | "quotes" | "joborders";
-export type Preview = { kindLabel: string; reference: string; business: string; customer: string; amountLabel: string; amount: string; detail: string };
+export type Preview = { kindLabel: string; reference: string; business: string; customer: string; amountLabel: string; amount: string; detail: string;
+  // What the white box lists (job order sizes, e.g. "S-4, M-9"), shown with the total beside it.
+  list?: { label: string; text: string } };
 
 const peso = (cents: number) => "₱" + (cents / 100).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+// Smallest to largest: kids' number sizes first, then XXS…5XL; anything else keeps its place at the end.
+const LETTER_SIZES = ["XXS", "XS", "S", "M", "L", "XL", "XXL", "2XL", "XXXL", "3XL", "4XL", "5XL"];
+function sizeRank(size: string) {
+  const label = size.trim().toUpperCase();
+  if (/^\d+$/.test(label)) return Number(label);
+  const index = LETTER_SIZES.indexOf(label);
+  return index >= 0 ? 1000 + index : 2000;
+}
 
 export async function preview(kind: Kind, slug: string): Promise<Preview | null> {
   if (kind === "invoices") {
@@ -28,13 +39,15 @@ export async function preview(kind: Kind, slug: string): Promise<Preview | null>
     const data = await loadSharedQuote(slug);
     if (!data) return null;
     return { kindLabel: "Quotation", reference: data.doc.number, business: data.organization.name, customer: data.customer.name,
-      amountLabel: "Total", amount: peso(data.doc.total), detail: data.lines.length === 1 ? "1 item" : `${data.lines.length} items` };
+      amountLabel: "Total", amount: peso(data.doc.total), detail: "" };
   }
   const data = await loadSharedJobOrder(slug);
   if (!data) return null;
-  const pieces = sizeSummary(data.order.columns, data.order.rows).total;
+  const { total: pieces, sizes } = sizeSummary(data.order.columns, data.order.rows);
   return { kindLabel: "Job order", reference: jobOrderReference(data.order), business: data.organization.name, customer: data.customer.name,
-    amountLabel: "Pieces", amount: `${pieces} pcs`, detail: jobOrderStatusLabel[data.order.status] + (data.order.subject ? " · " + data.order.subject : "") };
+    amountLabel: "Pieces", amount: `${pieces} pcs`, detail: jobOrderStatusLabel[data.order.status] + (data.order.subject ? " · " + data.order.subject : ""),
+    // Pieces per size for the card, e.g. "XS-1, S-2, M-7"; none when the list has no Size column.
+    list: sizes.length ? { label: "Sizes", text: [...sizes].sort((x, y) => sizeRank(x[0]) - sizeRank(y[0])).map(([size, count]) => `${size}-${count}`).join(", ") } : undefined };
 }
 
 // The address the page was opened on, so preview links point back to the same site.
@@ -57,7 +70,7 @@ export async function previewMetadata(kind: Kind, slug: string): Promise<Metadat
   const robots = { index: false, follow: false };
   if (!data) return { title: "Not found", robots };
   const title = `${data.kindLabel} ${data.reference} · ${data.business}`;
-  const description = `For ${data.customer} · ${data.amountLabel} ${data.amount} · ${data.detail}. Tap to view and download.`;
+  const description = [`For ${data.customer}`, `${data.amountLabel} ${data.amount}`, data.detail].filter(Boolean).join(" · ") + ". Tap to view and download.";
   const card = { url: `/share/${kind}/${slug}/card?v=${version(data)}`, width: 1200, height: 630, type: "image/png", alt: title };
   return {
     metadataBase: await siteBase(),
