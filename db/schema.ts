@@ -121,12 +121,15 @@ export const quotes = pgTable(
     discountValue: integer("discount_value").notNull().default(0),
     total: integer("total").notNull().default(0),
     convertedInvoiceId: text("converted_invoice_id"),
+    // Secret code in the customer link; empty until a link is created.
+    shareToken: text("share_token"),
     createdBy: text("created_by").notNull(),
     createdAt,
     updatedAt,
   },
   (table) => [
     uniqueIndex("quotes_number_unique").on(table.number),
+    uniqueIndex("quotes_share_token_unique").on(table.shareToken),
     index("quotes_customer_idx").on(table.customerId),
     index("quotes_status_idx").on(table.status),
   ],
@@ -308,7 +311,12 @@ export const jobOrders = pgTable("job_orders", {
   status: text("status").$type<JobOrderStatus>().notNull().default("for_approval"),
   columns: jsonb("columns").$type<string[]>().notNull().default([]),
   rows: jsonb("rows").$type<string[][]>().notNull().default([]),
+  // Secret code in the customer link; empty until a link is created.
+  shareToken: text("share_token"),
   createdBy: text("created_by").notNull(),
   createdAt,
   updatedAt,
-}, table => [uniqueIndex("job_orders_org_number").on(table.organizationId, table.number)]);
+}, table => [
+  uniqueIndex("job_orders_org_number").on(table.organizationId, table.number),
+  uniqueIndex("job_orders_share_token_unique").on(table.shareToken),
+]);

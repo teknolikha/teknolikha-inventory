@@ -4,6 +4,7 @@ import { getDb, withWriteTransaction } from "../../../db";
 import { customers, jobOrders } from "../../../db/schema";
 import { AppAccessError, ensureMember, requireAdmin } from "../../../lib/invoice-data";
 import { isJobOrderStatus } from "../../../lib/job-orders";
+import { newShareToken } from "../../../lib/customer-link";
 
 const ORGANIZATION_ID = "teknolikha";
 const MAX_COLUMNS = 20;
@@ -79,6 +80,11 @@ export async function POST(request: Request) {
         if (!isJobOrderStatus(body.status)) throw new AppAccessError("Choose a valid status.");
         const updated = await db.update(jobOrders).set({ status: body.status, updatedAt: sql`now()` }).where(own(String(body.id))).returning();
         if (!updated.length) throw new AppAccessError("That job order no longer exists.");
+      } else if (body.action === "share") {
+        // Creates the secret customer link code once; later calls keep the same link.
+        const [order] = await db.select({ id: jobOrders.id, shareToken: jobOrders.shareToken }).from(jobOrders).where(own(String(body.id)));
+        if (!order) throw new AppAccessError("That job order no longer exists.");
+        if (!order.shareToken) await db.update(jobOrders).set({ shareToken: newShareToken() }).where(own(order.id));
       } else if (body.action === "delete") {
         await requireAdmin(member);
         await db.delete(jobOrders).where(own(String(body.id)));

@@ -20,6 +20,7 @@ export type JobOrderRecord = {
   status: JobOrderStatus;
   columns: string[];
   rows: string[][];
+  shareToken?: string | null;
   createdBy: string;
   createdAt: string;
 };

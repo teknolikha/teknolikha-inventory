@@ -1,6 +1,6 @@
 import { useState, useSyncExternalStore, type ReactNode } from "react";
 import { DropdownMenu } from "radix-ui";
-import { ChevronLeft, ChevronRight, Settings } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Link2, Settings } from "lucide-react";
 
 // Rows per page, shared by every list and remembered in this browser.
 export const PAGE_SIZES = [10, 20, 25, 50, 100];
@@ -117,11 +117,32 @@ export function ListTable<T extends { id: string }>({ label, rows, columns, newe
   </div>{pager}</div>;
 }
 
-export function ListActions({ label, options }: {
+// Row icon that copies the customer link; shows a green tick for 2 seconds once copied.
+// onCopy resolves true when the link is on the clipboard.
+export function CopyLinkButton({ label, onCopy, disabled }: { label: string; onCopy: () => Promise<boolean>; disabled?: boolean }) {
+  const [state, setState] = useState<"idle" | "working" | "copied">("idle");
+  return <button type="button" aria-label={label} title={state === "copied" ? "Link copied" : "Copy customer link"}
+    disabled={disabled || state === "working"}
+    className={`inline-flex h-8 w-8 items-center justify-center rounded-md align-middle hover:bg-slate-100 disabled:opacity-50 ${state === "copied" ? "text-green-700" : "text-slate-500 hover:text-brand"}`}
+    onClick={async () => {
+      setState("working");
+      const copied = await onCopy().catch(() => false);
+      setState(copied ? "copied" : "idle");
+      if (copied) window.setTimeout(() => setState("idle"), 2000);
+    }}>
+    {state === "copied" ? <Check size={16} aria-hidden="true" /> : <Link2 size={16} aria-hidden="true" />}
+  </button>;
+}
+
+export function ListActions({ label, options, onCopyLink }: {
   label: string;
   options: { label: string; run: () => void; danger?: boolean }[];
+  // Adds the copy-link icon before the menu.
+  onCopyLink?: () => Promise<boolean>;
 }) {
-  return <DropdownMenu.Root modal={false}>
+  return <span className="inline-flex items-center whitespace-nowrap">
+  {onCopyLink && <CopyLinkButton label={label.replace(/^Actions for/, "Copy customer link for")} onCopy={onCopyLink} />}
+  <DropdownMenu.Root modal={false}>
     <DropdownMenu.Trigger aria-label={label} className="h-8 w-8 rounded-md text-lg text-slate-500 hover:bg-slate-100">⋯</DropdownMenu.Trigger>
     <DropdownMenu.Portal><DropdownMenu.Content align="end" sideOffset={4} collisionPadding={8}
       className="z-50 min-w-40 rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
@@ -130,5 +151,6 @@ export function ListActions({ label, options }: {
         {option.label}
       </DropdownMenu.Item>)}
     </DropdownMenu.Content></DropdownMenu.Portal>
-  </DropdownMenu.Root>;
+  </DropdownMenu.Root>
+  </span>;
 }

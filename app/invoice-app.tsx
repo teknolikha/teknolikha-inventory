@@ -35,7 +35,7 @@ import { WALK_IN_ID, WALK_IN_NAME } from "../lib/walk-in";
 import { InvoiceItemPicker } from "./invoice-item-picker";
 import { EntryPopup } from "./entry-popup";
 import { invoiceColumns, allInvoiceColumns, validInvoiceColumns, type InvoiceColumn } from "../lib/invoice-columns";
-import { ListActions, ListTable, usePaging } from "./list-table";
+import { CopyLinkButton, ListActions, ListTable, usePaging } from "./list-table";
 import { LogsView, ReportsView } from "./activity-views";
 import { RewardsView } from "./rewards-view";
 import { loadDocumentLogo, showPrintablePdf } from "../lib/document-print";
@@ -44,8 +44,8 @@ import { PdfTemplateSettings } from "./pdf-template-settings";
 import { PaymentsView } from "./payments-view";
 import { InventoryView } from "./inventory-view";
 import { JobOrdersView } from "./job-orders-view";
-import { DocumentView, quoteStatusColor } from "./document-view";
-import { customerInvoicePath, customerLinkBase } from "../lib/customer-link";
+import { DocumentView, quoteStatusColor, SharedLinkBox } from "./document-view";
+import { copyText, customerLink } from "../lib/customer-link";
 import { savedTemplate, type PdfTemplate, type DocumentKind } from "../lib/pdf-template";
 import { pathForRoute, routeFromPathname, type AppView } from "../lib/app-routes";
 type View = AppView;
@@ -163,7 +163,7 @@ export default function InvoiceApp({ initialData, initialPath }: { initialData: 
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   // The customer link shown in the invoice view after "Copy customer link".
-  const [shared, setShared] = useState<{ invoiceId: string; link: string; copied: boolean } | null>(null);
+  const [shared, setShared] = useState<{ id: string; link: string; copied: boolean } | null>(null);
   // The address bar follows the menu, and Back/Forward move between menus.
   useEffect(() => {
     const follow = () => {
@@ -245,23 +245,26 @@ export default function InvoiceApp({ initialData, initialPath }: { initialData: 
     setError(null);
   }
 
-  async function copyCustomerLink(invoice: Invoice) {
-    let token = invoice.shareToken;
+  // Creates the secret customer link once (later calls reuse it), copies it and shows it in the view.
+  async function copyCustomerLink(kind: "invoices" | "quotes", record: Invoice | Quote): Promise<"copied" | "manual" | "failed"> {
+    let token = record.shareToken;
     if (!token) {
-      await mutate("shareInvoice", { id: invoice.id }, "Customer link ready", (snapshot) => {
-        token = snapshot.invoices.find((entry) => entry.id === invoice.id)?.shareToken ?? null;
+      await mutate(kind === "invoices" ? "shareInvoice" : "shareQuote", { id: record.id }, "Customer link ready", (snapshot) => {
+        token = [...snapshot.invoices, ...snapshot.quotes].find((entry) => entry.id === record.id)?.shareToken ?? null;
       });
     }
-    if (!token) return;
-    const link = customerLinkBase(window.location.origin) + customerInvoicePath(invoice.number, token);
-    let copied = false;
-    try {
-      await navigator.clipboard.writeText(link);
-      copied = true;
-    } catch {
-      // Some browsers block the clipboard; the link is shown below to copy by hand.
-    }
-    setShared({ invoiceId: invoice.id, link, copied });
+    if (!token) return "failed";
+    const link = customerLink(window.location.origin, kind, record.number, token);
+    const copied = await copyText(link);
+    setShared({ id: record.id, link, copied });
+    return copied ? "copied" : "manual";
+  }
+
+  // From a list row: if the browser blocked copying, open the view where the link can be copied by hand.
+  async function copyLinkFromRow(kind: "invoices" | "quotes", record: Invoice | Quote) {
+    const result = await copyCustomerLink(kind, record);
+    if (result === "manual") goTo(kind, record.number);
+    return result === "copied";
   }
 
   async function outputDocument(record: Invoice | Quote, mode: "print" | "download" | "png") {
@@ -391,8 +394,8 @@ export default function InvoiceApp({ initialData, initialPath }: { initialData: 
           {view === "customers" ? <CustomersView invoices={data.invoices} customers={data.customers.filter(customer => customer.id !== WALK_IN_ID)} onAdd={() => setModal({ kind: "customer" })} onEdit={(id) => setModal({ kind: "customer", id })} onDelete={(id) => mutate("deleteCustomer", { id }, "Customer deleted")} /> : null}
           {view === "items" ? <ItemsView items={data.items} onAdd={() => setModal({ kind: "item" })} onEdit={(id) => setModal({ kind: "item", id })} onDelete={(id) => mutate("deleteItem", { id }, "Item deleted")} /> : null}
           {missingDocument && <p role="alert" className="mb-3 flex flex-wrap items-center gap-3 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900">{view === "invoices" ? "Invoice" : "Quote"} {route.ref?.toUpperCase()} was not found. It may have been deleted.<button className="font-bold underline" onClick={() => goTo(view)}>Show all {view}</button></p>}
-          {view === "quotes" ? <QuotesView onView={(number) => goTo("quotes", number)} quotes={data.quotes} customers={customerById} onAdd={() => setModal({ kind: "quote" })} onEdit={(id) => setModal({ kind: "quote", id })} onDelete={(id) => mutate("deleteQuote", { id }, "Quote deleted")} onApprove={(id) => mutate("saveQuote", quotePayload(data, id, "approved"), "Quote approved")} onConvert={(id) => mutate("convertQuote", { id }, "Quote converted into an invoice")} onPrint={(id) => { const q = data.quotes.find((entry) => entry.id === id); if (q) void outputDocument(q, "print"); }} onDownload={(id, format) => { const q = data.quotes.find((entry) => entry.id === id); if (q) void outputDocument(q, format === "png" ? "png" : "download"); }} /> : null}
-          {view === "invoices" ? <InvoicesView onView={(number) => goTo("invoices", number)} focus={focus} onClearFocus={() => setFocus(null)} savedColumns={data.member.invoiceColumns} onSaveColumns={columns => mutate("saveInvoiceColumns", { columns }, "Invoice columns saved")} archived={data.archivedYears} admin={data.member.role === "admin"} busy={busy}
+          {view === "quotes" ? <QuotesView onView={(number) => goTo("quotes", number)} onCopyLink={(quote) => copyLinkFromRow("quotes", quote)} quotes={data.quotes} customers={customerById} onAdd={() => setModal({ kind: "quote" })} onEdit={(id) => setModal({ kind: "quote", id })} onDelete={(id) => mutate("deleteQuote", { id }, "Quote deleted")} onApprove={(id) => mutate("saveQuote", quotePayload(data, id, "approved"), "Quote approved")} onConvert={(id) => mutate("convertQuote", { id }, "Quote converted into an invoice")} onPrint={(id) => { const q = data.quotes.find((entry) => entry.id === id); if (q) void outputDocument(q, "print"); }} onDownload={(id, format) => { const q = data.quotes.find((entry) => entry.id === id); if (q) void outputDocument(q, format === "png" ? "png" : "download"); }} /> : null}
+          {view === "invoices" ? <InvoicesView onView={(number) => goTo("invoices", number)} onCopyLink={(invoice) => copyLinkFromRow("invoices", invoice)} focus={focus} onClearFocus={() => setFocus(null)} savedColumns={data.member.invoiceColumns} onSaveColumns={columns => mutate("saveInvoiceColumns", { columns }, "Invoice columns saved")} archived={data.archivedYears} admin={data.member.role === "admin"} busy={busy}
             onArchive={(year, close) => mutate(close ? "archiveYear" : "reopenYear", { year }, close ? "Invoice year archived" : "Invoice year reopened")}
             onStage={(invoice, stage) => mutate("updateOrderProgress", { id: invoice.id, previous: invoice.orderProgress, stage }, "Order progress updated")} onMarkSent={(id) => mutate("markInvoiceSent", { id }, "Invoice marked as sent")} onDuplicate={(copyId) => setModal({ kind: "invoice", copyId })} onHistory={openHistory} invoices={data.invoices} customers={customerById} onAdd={() => setModal({ kind: "invoice" })} onEdit={(id) => setModal({ kind: "invoice", id })} onDelete={(id) => mutate("deleteInvoice", { id }, "Draft invoice deleted")} onVoid={(id) => mutate("voidInvoice", { id }, "Invoice voided")} onPayment={(id) => setModal({ kind: "payment", invoiceId: id })} onPrint={(id) => { const invoice = data.invoices.find((entry) => entry.id === id); if (invoice) void outputDocument(invoice, "print"); }} onDownload={(id, format) => { const invoice = data.invoices.find((entry) => entry.id === id); if (invoice) void outputDocument(invoice, format === "png" ? "png" : "download"); }} /> : null}
           {view === "rewards" && <RewardsView error={error} data={data} busy={busy} onRedeem={(payload) => mutate("redeemRewards", payload, "Rewards applied to invoice")} />}
@@ -415,20 +418,13 @@ export default function InvoiceApp({ initialData, initialPath }: { initialData: 
             <button className={primaryButton} onClick={() => void outputDocument(viewedInvoice, "print")}>Print invoice</button>
             <button className={secondaryButton} onClick={() => void outputDocument(viewedInvoice, "download")}>Download PDF</button>
             <button className={secondaryButton} onClick={() => void outputDocument(viewedInvoice, "png")}>Download PNG</button>
-            {viewedInvoice.status !== "void" && <button disabled={busy} className={secondaryButton} onClick={() => void copyCustomerLink(viewedInvoice)}>Copy customer link</button>}
+            {viewedInvoice.status !== "void" && <button disabled={busy} className={secondaryButton} onClick={() => void copyCustomerLink("invoices", viewedInvoice)}>Copy customer link</button>}
             {!["paid", "void"].includes(viewedInvoice.status) && <button className={secondaryButton} onClick={() => setModal({ kind: "payment", invoiceId: viewedInvoice.id })}>Add payment</button>}
             <button className={secondaryButton} onClick={() => void openHistory(viewedInvoice.id)}>Payment history</button>
             {viewedInvoice.status !== "void" && <button className={secondaryButton} onClick={() => { goTo("invoices"); setModal({ kind: "invoice", id: viewedInvoice.id }); }}>Edit invoice</button>}
           </>}>
           {error && !modal && <p role="alert" className="text-sm text-red-700">{error}</p>}
-          {shared?.invoiceId === viewedInvoice.id && <div className="rounded-xl bg-brand-tint p-3 text-sm">
-            <p className="font-semibold text-slate-900">{shared.copied ? "Customer link copied. Paste it in Messenger or email." : "Customer link (copy it below):"}</p>
-            <p className="mt-1 text-xs text-slate-600">Anyone with this link can see this invoice only, without signing in.</p>
-            <div className="mt-2 flex gap-2">
-              <input readOnly aria-label="Customer link" value={shared.link} onFocus={(event) => event.currentTarget.select()} className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs" />
-              <a href={shared.link} target="_blank" rel="noreferrer" className={secondaryButton}>Open</a>
-            </div>
-          </div>}
+          {shared?.id === viewedInvoice.id && <SharedLinkBox link={shared.link} copied={shared.copied} what="invoice" />}
         </DocumentView>
       </EntryPopup>}
       {viewedQuote && <EntryPopup wide title={`${viewedQuote.number} · ${customerName(data.customers, viewedQuote.customerId)}`} busy={false} onClose={() => goTo("quotes")}>
@@ -437,6 +433,7 @@ export default function InvoiceApp({ initialData, initialPath }: { initialData: 
             <button className={primaryButton} onClick={() => void outputDocument(viewedQuote, "print")}>Print quote</button>
             <button className={secondaryButton} onClick={() => void outputDocument(viewedQuote, "download")}>Download PDF</button>
             <button className={secondaryButton} onClick={() => void outputDocument(viewedQuote, "png")}>Download PNG</button>
+            <button disabled={busy} className={secondaryButton} onClick={() => void copyCustomerLink("quotes", viewedQuote)}>Copy customer link</button>
             {!viewedQuote.convertedInvoiceId && <>
               {viewedQuote.status !== "declined" && <button disabled={busy} className={secondaryButton} onClick={() => void mutate("convertQuote", { id: viewedQuote.id }, "Quote converted into an invoice")}>Convert to invoice</button>}
               {viewedQuote.status !== "approved" && <button disabled={busy} className={secondaryButton} onClick={() => void mutate("saveQuote", quotePayload(data, viewedQuote.id, "approved"), "Quote approved")}>Approve quote</button>}
@@ -448,6 +445,7 @@ export default function InvoiceApp({ initialData, initialPath }: { initialData: 
             return converted ? <p className="text-sm">Converted to invoice <button className="font-semibold text-blue-700 hover:underline" onClick={() => goTo("invoices", converted.number)}>{converted.number}</button>.</p> : null;
           })()}
           {error && !modal && <p role="alert" className="text-sm text-red-700">{error}</p>}
+          {shared?.id === viewedQuote.id && <SharedLinkBox link={shared.link} copied={shared.copied} what="quote" />}
         </DocumentView>
       </EntryPopup>}
       {modal?.kind === "customer" ? <Modal title={modal.id ? "Edit customer" : "New customer"} onClose={() => setModal(null)}><CustomerForm customer={data.customers.find((entry) => entry.id === modal.id)} busy={busy} onSave={(payload) => mutate("saveCustomer", payload, modal.id ? "Customer updated" : "Customer created")} /></Modal> : null}
@@ -688,7 +686,7 @@ function ItemsView({ items, onAdd, onEdit, onDelete }: { items: Item[]; onAdd: (
   </div>;
 }
 
-function QuotesView({ onView, quotes, customers, onAdd, onEdit, onDelete, onApprove, onConvert, onPrint, onDownload }: { onView: (number: string) => void; quotes: Quote[]; customers: Map<string, Customer>; onAdd: () => void; onEdit: (id: string) => void; onDelete: (id: string) => void; onApprove: (id: string) => void; onConvert: (id: string) => void; onPrint: (id: string) => void; onDownload: (id: string, format?: "pdf" | "png") => void }) {
+function QuotesView({ onView, onCopyLink, quotes, customers, onAdd, onEdit, onDelete, onApprove, onConvert, onPrint, onDownload }: { onView: (number: string) => void; onCopyLink: (quote: Quote) => Promise<boolean>; quotes: Quote[]; customers: Map<string, Customer>; onAdd: () => void; onEdit: (id: string) => void; onDelete: (id: string) => void; onApprove: (id: string) => void; onConvert: (id: string) => void; onPrint: (id: string) => void; onDownload: (id: string, format?: "pdf" | "png") => void }) {
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
   const term = search.trim().toLocaleLowerCase();
@@ -710,7 +708,7 @@ function QuotesView({ onView, quotes, customers, onAdd, onEdit, onDelete, onAppr
     { label: "Discount", value: q => documentTotals(q.subtotal, q.discountType, q.discountValue).discountAmount,
       render: q => money(documentTotals(q.subtotal, q.discountType, q.discountValue).discountAmount), numeric: true },
     { label: "Quote amount", value: q => q.total, render: q => money(q.total), numeric: true },
-  ]} actions={q => <ListActions label={`Actions for ${q.number}`} options={[
+  ]} actions={q => <ListActions label={`Actions for ${q.number}`} onCopyLink={() => onCopyLink(q)} options={[
     { label: "View quote", run: () => onView(q.number) },
     { label: "Print quote", run: () => onPrint(q.id) },
     { label: "Download PDF", run: () => onDownload(q.id) },
@@ -742,8 +740,9 @@ function orderStageColor(stage: string) {
 
 const invoiceCollator = new Intl.Collator("en-PH", { sensitivity: "base", numeric: true });
 
-function InvoicesView({ onView, focus, onClearFocus, savedColumns, onSaveColumns, archived, admin, busy, onArchive, onStage, onMarkSent, onDuplicate, onHistory, invoices, customers, onAdd, onEdit, onDelete, onVoid, onPayment, onPrint, onDownload }: {
+function InvoicesView({ onView, onCopyLink, focus, onClearFocus, savedColumns, onSaveColumns, archived, admin, busy, onArchive, onStage, onMarkSent, onDuplicate, onHistory, invoices, customers, onAdd, onEdit, onDelete, onVoid, onPayment, onPrint, onDownload }: {
   onView: (number: string) => void;
+  onCopyLink: (invoice: Invoice) => Promise<boolean>;
   focus: { label: string; ids: string[] } | null; onClearFocus: () => void;
   savedColumns: InvoiceColumn[] | null;
   onSaveColumns: (columns: InvoiceColumn[]) => Promise<boolean>;
@@ -867,7 +866,8 @@ function InvoicesView({ onView, focus, onClearFocus, savedColumns, onSaveColumns
         {selected.includes("dueDate") && <td data-label="Due date" className="whitespace-nowrap px-3">{displayDate(invoice.dueDate)}</td>}
         {selected.includes("total") && <td data-label="Invoice amount" className="whitespace-nowrap px-3 text-right tabular-nums">{money(invoice.total)}</td>}
         {selected.includes("balance") && <td data-label="Balance" className="whitespace-nowrap px-3 text-right font-semibold tabular-nums">{money(balanceOf(invoice))}</td>}
-        <td className="px-2 text-right">
+        <td className="whitespace-nowrap px-2 text-right">
+        {invoice.status !== "void" && <CopyLinkButton disabled={busy} label={`Copy customer link for ${invoice.number}`} onCopy={() => onCopyLink(invoice)} />}
         <DropdownMenu.Root modal={false}>
           <DropdownMenu.Trigger aria-label={`Actions for ${invoice.number}`} className="inline-flex h-8 w-8 items-center justify-center rounded-md text-lg text-slate-500 hover:bg-slate-100">
             <span aria-hidden="true">⋯</span>

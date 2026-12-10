@@ -29,6 +29,7 @@
     { "idx": 12, "version": "7", "when": 1796601609000, "tag": "0012_job_orders", "breakpoints": true },
     { "idx": 13, "version": "7", "when": 1796601610000, "tag": "0013_job_order_status", "breakpoints": true },
     { "idx": 14, "version": "7", "when": 1796601611000, "tag": "0014_job_order_number", "breakpoints": true },
-    { "idx": 15, "version": "7", "when": 1796601612000, "tag": "0015_invoice_share_token", "breakpoints": true }
+    { "idx": 15, "version": "7", "when": 1796601612000, "tag": "0015_invoice_share_token", "breakpoints": true },
+    { "idx": 16, "version": "7", "when": 1796601613000, "tag": "0016_quote_job_order_share_token", "breakpoints": true }
   ]
 }

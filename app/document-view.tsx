@@ -7,6 +7,18 @@ type Invoice = AppSnapshot["invoices"][number];
 type Quote = AppSnapshot["quotes"][number];
 type Line = AppSnapshot["invoiceItems"][number] | AppSnapshot["quoteItems"][number];
 
+// Shown in a document view after "Copy customer link".
+export function SharedLinkBox({ link, copied, what }: { link: string; copied: boolean; what: string }) {
+  return <div className="rounded-xl bg-brand-tint p-3 text-sm">
+    <p className="font-semibold text-slate-900">{copied ? "Customer link copied. Paste it in Messenger or email." : "Customer link (copy it below):"}</p>
+    <p className="mt-1 text-xs text-slate-600">Anyone with this link can see this {what} only, without signing in.</p>
+    <div className="mt-2 flex gap-2">
+      <input readOnly aria-label="Customer link" value={link} onFocus={(event) => event.currentTarget.select()} className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs" />
+      <a href={link} target="_blank" rel="noreferrer" className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Open</a>
+    </div>
+  </div>;
+}
+
 const money = (cents: number) => (cents / 100).toLocaleString("en-PH", { style: "currency", currency: "PHP" });
 const label = (status: string) => status.replaceAll("_", " ").replace(/\b\w/g, letter => letter.toUpperCase());
 

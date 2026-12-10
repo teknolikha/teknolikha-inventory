@@ -6,6 +6,7 @@ import { changeOwnPassword, hashPassword, SetupError } from "@/lib/auth-users";
 import { packDescription, pieceUnit } from "@/lib/document-lines";
 import { orderSources, orderStages } from "../../../lib/orders";
 import { WALK_IN_ID, WALK_IN_NAME } from "../../../lib/walk-in";
+import { newShareToken } from "../../../lib/customer-link";
 import { getDb, withWriteTransaction } from "../../../db";
 import {
   activityLogs,
@@ -544,13 +545,6 @@ async function pruneOldLogs() {
   ));
 }
 
-// 16 random lowercase letters and digits (about 82 bits), so customer links cannot be guessed.
-function newShareToken() {
-  const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789";
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  return Array.from(bytes, byte => alphabet[byte % alphabet.length]).join("");
-}
-
 async function saveExpenseCategory(data: RecordInput) {
   const db = getDb();
   const id = asId(data.id);
@@ -798,6 +792,17 @@ export async function POST(request: Request) {
             await getDb().update(invoices).set({ shareToken: newShareToken() }).where(eq(invoices.id, invoice.id));
           }
           savedId = invoice.id;
+          break;
+        }
+        case "shareQuote": {
+          // Creates the secret customer link code once; later calls keep the same link.
+          const [quote] = await getDb().select().from(quotes)
+            .where(and(eq(quotes.id, required(data.id, "Quote")), eq(quotes.organizationId, ORGANIZATION_ID))).limit(1);
+          if (!quote) throw new AppAccessError("That quote no longer exists.");
+          if (!quote.shareToken) {
+            await getDb().update(quotes).set({ shareToken: newShareToken() }).where(eq(quotes.id, quote.id));
+          }
+          savedId = quote.id;
           break;
         }
         case "markInvoiceSent": {

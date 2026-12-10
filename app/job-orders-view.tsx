@@ -6,6 +6,9 @@ import { ListTable, ListActions } from "./list-table";
 import { displayDate } from "../lib/document-format";
 import { loadDocumentLogo, showPrintablePdf } from "../lib/document-print";
 import type { AppSnapshot } from "../lib/invoice-data";
+import { copyText, customerLink } from "../lib/customer-link";
+import { SharedLinkBox } from "./document-view";
+import { OrderTable, SizeSummary } from "./job-order-table";
 import { JOB_ORDER_STATUSES, jobOrderNumberFromRef, jobOrderReference, jobOrderStatusLabel, sizeSummary, type JobOrderRecord, type JobOrderStatus } from "../lib/job-orders";
 
 type JobOrder = JobOrderRecord;
@@ -38,27 +41,6 @@ async function callJobOrders(init: RequestInit): Promise<JobOrderData> {
   return result;
 }
 
-function OrderTable({ columns, rows, limit }: { columns: string[]; rows: string[][]; limit?: number }) {
-  const shown = limit ? rows.slice(0, limit) : rows;
-  return <div className="overflow-x-auto rounded-lg border border-slate-200">
-    <table className="w-full border-collapse text-left text-xs">
-      <thead className="bg-brand text-white"><tr><th className="px-2 py-1.5 font-semibold">#</th>{columns.map((c, i) => <th key={i} className="px-2 py-1.5 font-semibold">{c}</th>)}</tr></thead>
-      <tbody className="divide-y divide-slate-100">{shown.map((row, r) => <tr key={r}>
-        <td className="px-2 py-1.5 text-slate-500">{r + 1}</td>{row.map((cell, i) => <td key={i} className="px-2 py-1.5">{cell}</td>)}
-      </tr>)}</tbody>
-    </table>
-    {limit && rows.length > limit && <p className="border-t border-slate-200 px-2 py-1.5 text-xs text-slate-500">…and {rows.length - limit} more rows</p>}
-  </div>;
-}
-
-function SizeSummary({ columns, rows }: { columns: string[]; rows: string[][] }) {
-  const { total, sizes } = sizeSummary(columns, rows);
-  return <p className="text-xs text-slate-600">
-    {sizes.map(([size, count]) => <span key={size} className="mr-3 inline-block"><strong>{size}</strong> {count}</span>)}
-    <span className="inline-block font-semibold text-slate-800">Total {total} pcs</span>
-  </p>;
-}
-
 export function JobOrdersView({ openRef, onOpenRef, admin, customers, organization, createCustomer, renderCustomerForm, customerError }: {
   // The job order open in the address bar (/joborders/jo-001), and how to change it.
   openRef: string | null;
@@ -79,6 +61,8 @@ export function JobOrdersView({ openRef, onOpenRef, admin, customers, organizati
   const [statusFilter, setStatusFilter] = useState<JobOrderStatus | "all">("all");
   const [paste, setPaste] = useState("");
   const [copied, setCopied] = useState(false);
+  // The customer link shown in the view after "Copy customer link".
+  const [shared, setShared] = useState<{ id: string; link: string; copied: boolean } | null>(null);
   const [customerId, setCustomerId] = useState("");
   const [addingCustomer, setAddingCustomer] = useState(false);
   const [savingCustomer, setSavingCustomer] = useState(false);
@@ -136,6 +120,34 @@ export function JobOrdersView({ openRef, onOpenRef, admin, customers, organizati
       setCustomerId(id);
       setAddingCustomer(false);
     } else setCustomerFailed(true);
+  }
+  // Creates the secret customer link once (later calls reuse it), copies it and shows it in the view.
+  async function copyCustomerLink(order: JobOrder): Promise<"copied" | "manual" | "failed"> {
+    let token = order.shareToken ?? null;
+    if (!token) {
+      setBusy(true);
+      setError("");
+      try {
+        const next = await callJobOrders({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "share", id: order.id }) });
+        setData(next);
+        token = next.orders.find(o => o.id === order.id)?.shareToken ?? null;
+      } catch (e) {
+        setError((e as Error).message);
+      } finally {
+        setBusy(false);
+      }
+    }
+    if (!token) return "failed";
+    const link = customerLink(window.location.origin, "joborders", jobOrderReference(order), token);
+    const copied = await copyText(link);
+    setShared({ id: order.id, link, copied });
+    return copied ? "copied" : "manual";
+  }
+  // From a list row: if the browser blocked copying, open the view where the link can be copied by hand.
+  async function copyLinkFromRow(order: JobOrder) {
+    const result = await copyCustomerLink(order);
+    if (result === "manual") view(order);
+    return result === "copied";
   }
   function remove(order: JobOrder) {
     if (window.confirm(`Delete the job order for ${nameOf(order)}? This cannot be undone.`)) void request({ action: "delete", id: order.id });
@@ -205,7 +217,7 @@ export function JobOrdersView({ openRef, onOpenRef, admin, customers, organizati
       </select> },
       { label: "Pieces", value: o => sizeSummary(o.columns, o.rows).total, numeric: true },
       { label: "Created by", value: o => o.createdBy },
-    ]} actions={o => <ListActions label={`Actions for ${nameOf(o)} job order`} options={[
+    ]} actions={o => <ListActions label={`Actions for ${nameOf(o)} job order`} onCopyLink={() => copyLinkFromRow(o)} options={[
       { label: "View", run: () => view(o) },
       ...outputActions(o),
       { label: "Edit", run: () => open({ kind: "edit", order: o }) },
@@ -261,7 +273,9 @@ export function JobOrdersView({ openRef, onOpenRef, admin, customers, organizati
           <button className={secondary} onClick={() => void output(viewing, "png")}>Download PNG</button>
           <button className={secondary} onClick={() => { onOpenRef(null); open({ kind: "edit", order: viewing }); }}>Edit</button>
           <button className={secondary} onClick={() => { void navigator.clipboard.writeText(toTsv(viewing)).then(() => setCopied(true)); }}>{copied ? "Copied" : "Copy list"}</button>
+          <button disabled={busy} className={secondary} onClick={() => void copyCustomerLink(viewing)}>Copy customer link</button>
         </div>
+        {shared?.id === viewing.id && <SharedLinkBox link={shared.link} copied={shared.copied} what="job order" />}
       </div>
     </EntryPopup>}
 
