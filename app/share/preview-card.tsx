@@ -1,10 +1,8 @@
 import { ImageResponse } from "next/og";
-import { preview, type Kind } from "./preview";
+import type { CardData } from "./card-data";
 
-// The picture itself, served from /share/<kind>/<slug>/card.
-export async function previewCard(kind: Kind, slug: string) {
-  const data = await preview(kind, slug);
-  if (!data) return new Response("Not found", { status: 404 });
+// The link preview picture, drawn from the details in its address (served from /share/card).
+export function previewCard(data: CardData) {
   // The default font has no peso sign, so the picture spells it PHP.
   const php = (text: string) => text.replace(/₱/g, "PHP ");
   return new ImageResponse(
