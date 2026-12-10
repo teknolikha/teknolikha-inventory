@@ -45,6 +45,7 @@ import { PaymentsView } from "./payments-view";
 import { InventoryView } from "./inventory-view";
 import { JobOrdersView } from "./job-orders-view";
 import { DocumentView, quoteStatusColor } from "./document-view";
+import { customerInvoicePath, customerLinkBase } from "../lib/customer-link";
 import { savedTemplate, type PdfTemplate, type DocumentKind } from "../lib/pdf-template";
 import { pathForRoute, routeFromPathname, type AppView } from "../lib/app-routes";
 type View = AppView;
@@ -161,6 +162,8 @@ export default function InvoiceApp({ initialData, initialPath }: { initialData: 
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The customer link shown in the invoice view after "Copy customer link".
+  const [shared, setShared] = useState<{ invoiceId: string; link: string; copied: boolean } | null>(null);
   // The address bar follows the menu, and Back/Forward move between menus.
   useEffect(() => {
     const follow = () => {
@@ -240,6 +243,25 @@ export default function InvoiceApp({ initialData, initialPath }: { initialData: 
     goTo(next);
     setMobileOpen(false);
     setError(null);
+  }
+
+  async function copyCustomerLink(invoice: Invoice) {
+    let token = invoice.shareToken;
+    if (!token) {
+      await mutate("shareInvoice", { id: invoice.id }, "Customer link ready", (snapshot) => {
+        token = snapshot.invoices.find((entry) => entry.id === invoice.id)?.shareToken ?? null;
+      });
+    }
+    if (!token) return;
+    const link = customerLinkBase(window.location.origin) + customerInvoicePath(invoice.number, token);
+    let copied = false;
+    try {
+      await navigator.clipboard.writeText(link);
+      copied = true;
+    } catch {
+      // Some browsers block the clipboard; the link is shown below to copy by hand.
+    }
+    setShared({ invoiceId: invoice.id, link, copied });
   }
 
   async function outputDocument(record: Invoice | Quote, mode: "print" | "download" | "png") {
@@ -393,11 +415,20 @@ export default function InvoiceApp({ initialData, initialPath }: { initialData: 
             <button className={primaryButton} onClick={() => void outputDocument(viewedInvoice, "print")}>Print invoice</button>
             <button className={secondaryButton} onClick={() => void outputDocument(viewedInvoice, "download")}>Download PDF</button>
             <button className={secondaryButton} onClick={() => void outputDocument(viewedInvoice, "png")}>Download PNG</button>
+            {viewedInvoice.status !== "void" && <button disabled={busy} className={secondaryButton} onClick={() => void copyCustomerLink(viewedInvoice)}>Copy customer link</button>}
             {!["paid", "void"].includes(viewedInvoice.status) && <button className={secondaryButton} onClick={() => setModal({ kind: "payment", invoiceId: viewedInvoice.id })}>Add payment</button>}
             <button className={secondaryButton} onClick={() => void openHistory(viewedInvoice.id)}>Payment history</button>
             {viewedInvoice.status !== "void" && <button className={secondaryButton} onClick={() => { goTo("invoices"); setModal({ kind: "invoice", id: viewedInvoice.id }); }}>Edit invoice</button>}
           </>}>
           {error && !modal && <p role="alert" className="text-sm text-red-700">{error}</p>}
+          {shared?.invoiceId === viewedInvoice.id && <div className="rounded-xl bg-brand-tint p-3 text-sm">
+            <p className="font-semibold text-slate-900">{shared.copied ? "Customer link copied. Paste it in Messenger or email." : "Customer link (copy it below):"}</p>
+            <p className="mt-1 text-xs text-slate-600">Anyone with this link can see this invoice only, without signing in.</p>
+            <div className="mt-2 flex gap-2">
+              <input readOnly aria-label="Customer link" value={shared.link} onFocus={(event) => event.currentTarget.select()} className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs" />
+              <a href={shared.link} target="_blank" rel="noreferrer" className={secondaryButton}>Open</a>
+            </div>
+          </div>}
         </DocumentView>
       </EntryPopup>}
       {viewedQuote && <EntryPopup wide title={`${viewedQuote.number} · ${customerName(data.customers, viewedQuote.customerId)}`} busy={false} onClose={() => goTo("quotes")}>

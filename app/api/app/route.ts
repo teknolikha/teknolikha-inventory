@@ -544,6 +544,13 @@ async function pruneOldLogs() {
   ));
 }
 
+// 16 random lowercase letters and digits (about 82 bits), so customer links cannot be guessed.
+function newShareToken() {
+  const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789";
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, byte => alphabet[byte % alphabet.length]).join("");
+}
+
 async function saveExpenseCategory(data: RecordInput) {
   const db = getDb();
   const id = asId(data.id);
@@ -780,6 +787,17 @@ export async function POST(request: Request) {
           }
           event = action === "archiveYear" ? "Archive invoice year" : "Reopen invoice year";
           reference = String(year);
+          break;
+        }
+        case "shareInvoice": {
+          // Creates the secret customer link code once; later calls keep the same link.
+          const [invoice] = await getDb().select().from(invoices)
+            .where(and(eq(invoices.id, required(data.id, "Invoice")), eq(invoices.organizationId, ORGANIZATION_ID))).limit(1);
+          if (!invoice) throw new AppAccessError("That invoice no longer exists.");
+          if (!invoice.shareToken) {
+            await getDb().update(invoices).set({ shareToken: newShareToken() }).where(eq(invoices.id, invoice.id));
+          }
+          savedId = invoice.id;
           break;
         }
         case "markInvoiceSent": {

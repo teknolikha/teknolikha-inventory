@@ -171,12 +171,15 @@ export const invoices = pgTable(
     total: integer("total").notNull().default(0),
     rewardDiscount: integer("reward_discount").notNull().default(0),
     paidAmount: integer("paid_amount").notNull().default(0),
+    // Secret code in the customer link; empty until a link is created.
+    shareToken: text("share_token"),
     createdBy: text("created_by").notNull(),
     createdAt,
     updatedAt,
   },
   (table) => [
     uniqueIndex("invoices_number_unique").on(table.number),
+    uniqueIndex("invoices_share_token_unique").on(table.shareToken),
     index("invoices_customer_idx").on(table.customerId),
     index("invoices_status_idx").on(table.status),
     index("invoices_date_idx").on(table.invoiceDate),
