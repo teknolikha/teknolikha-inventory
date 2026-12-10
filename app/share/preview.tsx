@@ -4,15 +4,18 @@ import { jobOrderReference, jobOrderStatusLabel, sizeSummary } from "../../lib/j
 import { loadSharedInvoice, loadSharedJobOrder, loadSharedQuote } from "./load";
 
 // Link previews (the card Messenger, Facebook and Viber show when a customer link is pasted):
-// a title, a short line and one static picture (public/share-card.png: white logo on purple), which
-// loads instantly. A picture made per link took up to 10 seconds, and Facebook gave up waiting.
+// a title, a short line and a picture showing the number, customer and amount.
+// The picture is drawn on request from the document (nothing is stored). Drawing it after the site has been
+// idle can take ~10 seconds, longer than Facebook waits, so: the picture address carries a version of its
+// contents and is cached for a year (a new balance gives a new address), and the app asks for it as soon
+// as a link is copied, so it is ready before the link is pasted in Messenger.
 
-type Kind = "invoices" | "quotes" | "joborders";
-type Preview = { kindLabel: string; reference: string; business: string; customer: string; amountLabel: string; amount: string; detail: string };
+export type Kind = "invoices" | "quotes" | "joborders";
+export type Preview = { kindLabel: string; reference: string; business: string; customer: string; amountLabel: string; amount: string; detail: string };
 
 const peso = (cents: number) => "₱" + (cents / 100).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-async function preview(kind: Kind, slug: string): Promise<Preview | null> {
+export async function preview(kind: Kind, slug: string): Promise<Preview | null> {
   if (kind === "invoices") {
     const data = await loadSharedInvoice(slug);
     if (!data) return null;
@@ -42,7 +45,12 @@ async function siteBase() {
   return new URL(`${protocol}://${host}`);
 }
 
-const card = { url: "/share-card.png", width: 1200, height: 630, type: "image/png", alt: "Teknolikha" };
+// Short fingerprint of what the picture shows, so its address changes whenever the picture would.
+function version(data: Preview) {
+  let hash = 2166136261;
+  for (const char of JSON.stringify(data)) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
+  return (hash >>> 0).toString(36);
+}
 
 export async function previewMetadata(kind: Kind, slug: string): Promise<Metadata> {
   const data = await preview(kind, slug);
@@ -50,6 +58,7 @@ export async function previewMetadata(kind: Kind, slug: string): Promise<Metadat
   if (!data) return { title: "Not found", robots };
   const title = `${data.kindLabel} ${data.reference} · ${data.business}`;
   const description = `For ${data.customer} · ${data.amountLabel} ${data.amount} · ${data.detail}. Tap to view and download.`;
+  const card = { url: `/share/${kind}/${slug}/card?v=${version(data)}`, width: 1200, height: 630, type: "image/png", alt: title };
   return {
     metadataBase: await siteBase(),
     title,

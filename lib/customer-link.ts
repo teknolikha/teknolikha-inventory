@@ -35,3 +35,15 @@ export async function copyText(text: string) {
     return false;
   }
 }
+
+// Asks for the link's preview picture in the background, so it is drawn and cached before the link is
+// pasted in Messenger (Facebook gives up if the picture is slow). Failures are ignored.
+export function warmPreview(link: string) {
+  void fetch(link, { credentials: "omit" })
+    .then(response => response.text())
+    .then(html => {
+      const image = /<meta property="og:image" content="([^"]+)"/.exec(html)?.[1];
+      if (image) return fetch(image.replaceAll("&amp;", "&"), { credentials: "omit" });
+    })
+    .catch(() => undefined);
+}

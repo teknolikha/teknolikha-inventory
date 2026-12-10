@@ -6,7 +6,7 @@ import { ListTable, ListActions } from "./list-table";
 import { displayDate } from "../lib/document-format";
 import { loadDocumentLogo, showPrintablePdf } from "../lib/document-print";
 import type { AppSnapshot } from "../lib/invoice-data";
-import { copyText, customerLink } from "../lib/customer-link";
+import { copyText, customerLink, warmPreview } from "../lib/customer-link";
 import { SharedLinkBox } from "./document-view";
 import { OrderTable, SizeSummary } from "./job-order-table";
 import { JOB_ORDER_STATUSES, jobOrderNumberFromRef, jobOrderReference, jobOrderStatusLabel, sizeSummary, type JobOrderRecord, type JobOrderStatus } from "../lib/job-orders";
@@ -139,6 +139,7 @@ export function JobOrdersView({ openRef, onOpenRef, admin, customers, organizati
     }
     if (!token) return "failed";
     const link = customerLink(window.location.origin, "joborders", jobOrderReference(order), token);
+    warmPreview(link);
     const copied = await copyText(link);
     setShared({ id: order.id, link, copied });
     return copied ? "copied" : "manual";

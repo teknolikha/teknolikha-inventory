@@ -45,7 +45,7 @@ import { PaymentsView } from "./payments-view";
 import { InventoryView } from "./inventory-view";
 import { JobOrdersView } from "./job-orders-view";
 import { DocumentView, quoteStatusColor, SharedLinkBox } from "./document-view";
-import { copyText, customerLink } from "../lib/customer-link";
+import { copyText, customerLink, warmPreview } from "../lib/customer-link";
 import { savedTemplate, type PdfTemplate, type DocumentKind } from "../lib/pdf-template";
 import { pathForRoute, routeFromPathname, type AppView } from "../lib/app-routes";
 type View = AppView;
@@ -255,6 +255,7 @@ export default function InvoiceApp({ initialData, initialPath }: { initialData: 
     }
     if (!token) return "failed";
     const link = customerLink(window.location.origin, kind, record.number, token);
+    warmPreview(link);
     const copied = await copyText(link);
     setShared({ id: record.id, link, copied });
     return copied ? "copied" : "manual";
