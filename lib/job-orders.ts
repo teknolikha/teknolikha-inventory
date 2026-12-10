@@ -12,6 +12,7 @@ export const isJobOrderStatus = (value: unknown): value is JobOrderStatus =>
 
 export type JobOrderRecord = {
   id: string;
+  number: number;
   customerId: string;
   subject: string;
   pickupDate: string;
@@ -44,4 +45,15 @@ export function sizeSummary(columns: string[], rows: string[][]) {
     counts.set(label.toUpperCase(), entry);
   }
   return { total, sizes: [...counts.values()].map(e => [e.label, e.count] as [string, number]) };
+}
+
+// Reference shown on the job order and in its address, e.g. JO-001.
+export function jobOrderReference(order: { number: number }) {
+  return "JO-" + String(order.number).padStart(3, "0");
+}
+
+// The number in an address part like "jo-001", or null.
+export function jobOrderNumberFromRef(ref: string) {
+  const match = /^jo-(\d{1,9})$/i.exec(ref);
+  return match ? Number(match[1]) : null;
 }

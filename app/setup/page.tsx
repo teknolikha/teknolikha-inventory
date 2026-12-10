@@ -2,6 +2,7 @@
 
 import type { FormEvent } from "react";
 import { useState } from "react";
+import Link from "next/link";
 
 export default function SetupPage() {
   const [name, setName] = useState("");
@@ -53,12 +54,12 @@ export default function SetupPage() {
             <p className="rounded-lg bg-emerald-50 px-3 py-3 text-sm leading-6 text-emerald-800">
               Your Administrator account is ready. Sign in to start using Teknolikha Business Center.
             </p>
-            <a
+            <Link
               className="block w-full rounded-lg bg-brand px-4 py-2.5 text-center text-sm font-semibold text-white transition hover:bg-brand-strong"
               href="/login"
             >
               Go to sign in
-            </a>
+            </Link>
           </div>
         ) : (
           <form className="space-y-5" onSubmit={handleSubmit}>

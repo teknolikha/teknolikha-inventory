@@ -2,6 +2,7 @@
 
 import type { FormEvent } from "react";
 import { useState } from "react";
+import Link from "next/link";
 import { signIn } from "next-auth/react";
 
 function getCallbackUrl() {
@@ -118,7 +119,7 @@ export default function LoginPage() {
         </form>
 
         <p className="mt-6 text-center text-xs leading-5 text-slate-500">
-          First time setting up the business? <a className="font-semibold text-brand hover:text-brand-strong" href="/setup">Create the initial Administrator account</a>.
+          First time setting up the business? <Link className="font-semibold text-brand hover:text-brand-strong" href="/setup">Create the initial Administrator account</Link>.
         </p>
       </section>
     </main>

@@ -3,7 +3,7 @@ import autoTable from "jspdf-autotable";
 import type { AppSnapshot } from "./invoice-data";
 import { displayDate } from "./document-format";
 import { savedTemplate } from "./pdf-template";
-import { jobOrderStatusLabel, sizeSummary, type JobOrderRecord } from "./job-orders";
+import { jobOrderReference, jobOrderStatusLabel, sizeSummary, type JobOrderRecord } from "./job-orders";
 
 // A job order for the customer to check and sign, in the same style as the invoice PDF:
 // logo and title, company block, customer with dates, brand-headed list, size summary.
@@ -18,9 +18,7 @@ function readableOn(hex: string) {
   return 0.299 * r + 0.587 * g + 0.114 * b > 150 ? "#262626" : "#ffffff";
 }
 
-export function jobOrderReference(order: Pick<JobOrderRecord, "id">) {
-  return "JO-" + order.id.replace(/-/g, "").slice(0, 6).toUpperCase();
-}
+export { jobOrderReference };
 
 export function buildJobOrderPdf(
   order: JobOrderRecord,

@@ -6,18 +6,18 @@ import { ListTable, ListActions } from "./list-table";
 import { displayDate } from "../lib/document-format";
 import { loadDocumentLogo, showPrintablePdf } from "../lib/document-print";
 import type { AppSnapshot } from "../lib/invoice-data";
-import { JOB_ORDER_STATUSES, jobOrderStatusLabel, sizeSummary, type JobOrderRecord, type JobOrderStatus } from "../lib/job-orders";
+import { JOB_ORDER_STATUSES, jobOrderNumberFromRef, jobOrderReference, jobOrderStatusLabel, sizeSummary, type JobOrderRecord, type JobOrderStatus } from "../lib/job-orders";
 
 type JobOrder = JobOrderRecord;
-type Popup = { kind: "edit"; order?: JobOrder } | { kind: "view"; order: JobOrder } | null;
+type Popup = { kind: "edit"; order?: JobOrder } | null;
 
 const field = "mt-1 block w-full rounded-lg border border-slate-300 bg-white p-2 text-sm";
 const primary = "rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white disabled:opacity-40";
 const secondary = "rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 disabled:opacity-40";
 const statusStyle: Record<JobOrderStatus, string> = {
-  for_approval: "border-amber-200 bg-amber-50 text-amber-800",
-  in_production: "border-violet-200 bg-violet-50 text-violet-800",
-  done: "border-emerald-200 bg-emerald-50 text-emerald-800",
+  for_approval: "text-orange-600",
+  in_production: "text-violet-700",
+  done: "text-green-700",
 };
 
 // Reads a list copied from Excel or Google Sheets: the first line is the header,
@@ -59,7 +59,10 @@ function SizeSummary({ columns, rows }: { columns: string[]; rows: string[][] })
   </p>;
 }
 
-export function JobOrdersView({ admin, customers, organization, createCustomer, renderCustomerForm, customerError }: {
+export function JobOrdersView({ openRef, onOpenRef, admin, customers, organization, createCustomer, renderCustomerForm, customerError }: {
+  // The job order open in the address bar (/joborders/jo-001), and how to change it.
+  openRef: string | null;
+  onOpenRef: (ref: string | null) => void;
   admin: boolean;
   customers: AppSnapshot["customers"];
   organization: AppSnapshot["organization"];
@@ -83,6 +86,13 @@ export function JobOrdersView({ admin, customers, organization, createCustomer, 
   const customerById = useMemo(() => new Map(customers.map(c => [c.id, c])), [customers]);
   const sortedCustomers = useMemo(() => customers.filter(c => c.isActive || c.id === customerId).sort((a, b) => a.name.localeCompare(b.name)), [customers, customerId]);
   const parsed = useMemo(() => parseTsv(paste), [paste]);
+  const openNumber = openRef ? jobOrderNumberFromRef(openRef) : null;
+  const viewing = openNumber ? data?.orders.find(o => o.number === openNumber) : undefined;
+  function view(order: JobOrder) {
+    setError("");
+    setCopied(false);
+    onOpenRef(jobOrderReference(order).toLowerCase());
+  }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -144,7 +154,7 @@ export function JobOrdersView({ admin, customers, organization, createCustomer, 
     }
     setError("");
     try {
-      const [{ buildJobOrderPdf, jobOrderReference }, logo] = await Promise.all([
+      const [{ buildJobOrderPdf }, logo] = await Promise.all([
         import("../lib/job-order-pdf"),
         loadDocumentLogo(organization.logoUrl),
       ]);
@@ -165,7 +175,7 @@ export function JobOrdersView({ admin, customers, organization, createCustomer, 
   if (!data) return <p role={error ? "alert" : "status"} className="text-sm">{error || "Loading job orders…"}</p>;
   const term = search.trim().toLocaleLowerCase();
   const rows = data.orders.filter(o => (statusFilter === "all" || o.status === statusFilter)
-    && (!term || (nameOf(o) + " " + o.subject + " " + o.notes).toLocaleLowerCase().includes(term)));
+    && (!term || (jobOrderReference(o) + " " + nameOf(o) + " " + o.subject + " " + o.notes).toLocaleLowerCase().includes(term)));
   const outputActions = (o: JobOrder) => [
     { label: "Print preview", run: () => void output(o, "print") },
     { label: "Download PDF", run: () => void output(o, "pdf") },
@@ -174,7 +184,7 @@ export function JobOrdersView({ admin, customers, organization, createCustomer, 
 
   return <div className="min-w-0 space-y-3">
     <div className="flex flex-wrap items-end gap-3">
-      <label className="min-w-0 flex-1 text-xs font-semibold">Search job orders<input type="search" className={field} value={search} onChange={e => setSearch(e.target.value)} placeholder="Customer, subject or notes" /></label>
+      <label className="min-w-0 flex-1 text-xs font-semibold">Search job orders<input type="search" className={field} value={search} onChange={e => setSearch(e.target.value)} placeholder="JO number, customer, subject or notes" /></label>
       <label className="text-xs font-semibold">Status<select className={field} value={statusFilter} onChange={e => setStatusFilter(e.target.value as JobOrderStatus | "all")}>
         <option value="all">All ({data.orders.length})</option>
         {JOB_ORDER_STATUSES.map(s => <option key={s} value={s}>{jobOrderStatusLabel[s]} ({data.orders.filter(o => o.status === s).length})</option>)}
@@ -182,19 +192,21 @@ export function JobOrdersView({ admin, customers, organization, createCustomer, 
       <button className={primary} onClick={() => open({ kind: "edit" })}>New job order</button>
     </div>
     {error && !popup && <p role="alert" className="text-sm text-red-700">{error}</p>}
+    {openRef && data && !viewing && <p role="alert" className="flex flex-wrap items-center gap-3 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900">Job order {openRef.toUpperCase()} was not found. It may have been deleted.<button className="font-bold underline" onClick={() => onOpenRef(null)}>Show all job orders</button></p>}
     {rows.length ? <ListTable swipeable newestFirst label="Job orders" rows={rows} columns={[
+      { label: "JO #", value: o => o.number, render: o => <button className="whitespace-nowrap font-semibold text-blue-700 hover:underline" onClick={() => view(o)}>{jobOrderReference(o)}</button> },
       { label: "Pickup date", value: o => o.pickupDate || "", render: o => o.pickupDate ? displayDate(o.pickupDate) : "—" },
       { label: "Customer", value: nameOf },
       { label: "Subject", value: o => o.subject, render: o => o.subject || "—" },
       { label: "Status", value: o => JOB_ORDER_STATUSES.indexOf(o.status), render: o => <select aria-label={`Status for ${nameOf(o)}`} disabled={busy} value={o.status}
         onChange={e => void request({ action: "setStatus", id: o.id, status: e.target.value }, false)}
-        className={`rounded-full border px-2 py-1 text-xs font-semibold ${statusStyle[o.status]}`}>
+        className={`min-h-9 cursor-pointer rounded-lg border border-transparent bg-transparent px-1 text-xs font-semibold hover:border-slate-200 hover:bg-white focus-visible:outline-2 disabled:cursor-not-allowed ${statusStyle[o.status]}`}>
         {JOB_ORDER_STATUSES.map(s => <option key={s} value={s}>{jobOrderStatusLabel[s]}</option>)}
       </select> },
       { label: "Pieces", value: o => sizeSummary(o.columns, o.rows).total, numeric: true },
       { label: "Created by", value: o => o.createdBy },
     ]} actions={o => <ListActions label={`Actions for ${nameOf(o)} job order`} options={[
-      { label: "View", run: () => open({ kind: "view", order: o }) },
+      { label: "View", run: () => view(o) },
       ...outputActions(o),
       { label: "Edit", run: () => open({ kind: "edit", order: o }) },
       ...(admin ? [{ label: "Delete", run: () => remove(o), danger: true }] : []),
@@ -231,24 +243,24 @@ export function JobOrdersView({ admin, customers, organization, createCustomer, 
       </form>
     </EntryPopup>}
 
-    {popup?.kind === "view" && <EntryPopup wide title={`Job order · ${nameOf(popup.order)}`} busy={false} onClose={() => setPopup(null)}>
+    {viewing && <EntryPopup wide title={`${jobOrderReference(viewing)} · ${nameOf(viewing)}`} busy={false} onClose={() => onOpenRef(null)}>
       <div className="grid gap-3 text-sm">
         {error && <p role="alert" className="text-red-700">{error}</p>}
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
-          {popup.order.subject && <><dt className="text-slate-500">Subject</dt><dd className="font-semibold">{popup.order.subject}</dd></>}
-          <dt className="text-slate-500">Pickup date</dt><dd>{popup.order.pickupDate ? displayDate(popup.order.pickupDate) : "—"}</dd>
-          <dt className="text-slate-500">Status</dt><dd>{jobOrderStatusLabel[popup.order.status]}</dd>
-          <dt className="text-slate-500">Created by</dt><dd>{popup.order.createdBy}</dd>
-          {popup.order.notes && <><dt className="text-slate-500">Notes</dt><dd className="whitespace-pre-wrap">{popup.order.notes}</dd></>}
+          {viewing.subject && <><dt className="text-slate-500">Subject</dt><dd className="font-semibold">{viewing.subject}</dd></>}
+          <dt className="text-slate-500">Pickup date</dt><dd>{viewing.pickupDate ? displayDate(viewing.pickupDate) : "—"}</dd>
+          <dt className="text-slate-500">Status</dt><dd>{jobOrderStatusLabel[viewing.status]}</dd>
+          <dt className="text-slate-500">Created by</dt><dd>{viewing.createdBy}</dd>
+          {viewing.notes && <><dt className="text-slate-500">Notes</dt><dd className="whitespace-pre-wrap">{viewing.notes}</dd></>}
         </dl>
-        <OrderTable columns={popup.order.columns} rows={popup.order.rows} />
-        <SizeSummary columns={popup.order.columns} rows={popup.order.rows} />
+        <OrderTable columns={viewing.columns} rows={viewing.rows} />
+        <SizeSummary columns={viewing.columns} rows={viewing.rows} />
         <div className="flex flex-wrap gap-2">
-          <button className={primary} onClick={() => void output(popup.order, "print")}>Print preview</button>
-          <button className={secondary} onClick={() => void output(popup.order, "pdf")}>Download PDF</button>
-          <button className={secondary} onClick={() => void output(popup.order, "png")}>Download PNG</button>
-          <button className={secondary} onClick={() => open({ kind: "edit", order: popup.order })}>Edit</button>
-          <button className={secondary} onClick={() => { void navigator.clipboard.writeText(toTsv(popup.order)).then(() => setCopied(true)); }}>{copied ? "Copied" : "Copy list"}</button>
+          <button className={primary} onClick={() => void output(viewing, "print")}>Print preview</button>
+          <button className={secondary} onClick={() => void output(viewing, "pdf")}>Download PDF</button>
+          <button className={secondary} onClick={() => void output(viewing, "png")}>Download PNG</button>
+          <button className={secondary} onClick={() => { onOpenRef(null); open({ kind: "edit", order: viewing }); }}>Edit</button>
+          <button className={secondary} onClick={() => { void navigator.clipboard.writeText(toTsv(viewing)).then(() => setCopied(true)); }}>{copied ? "Copied" : "Copy list"}</button>
         </div>
       </div>
     </EntryPopup>}

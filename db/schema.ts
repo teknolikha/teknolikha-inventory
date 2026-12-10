@@ -13,6 +13,7 @@ import {
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 
 const createdAt = timestamp("created_at", {
   withTimezone: true,
@@ -295,6 +296,8 @@ export const inventoryMovements = pgTable("inventory_movements", {
 export const jobOrders = pgTable("job_orders", {
   id: text("id").primaryKey(),
   organizationId: text("organization_id").notNull(),
+  // Running number shown as JO-001, handed out by the database so it never repeats.
+  number: integer("number").notNull().default(sql`nextval('job_orders_number_seq')`),
   customerId: text("customer_id").notNull(),
   subject: text("subject").notNull().default(""),
   pickupDate: text("pickup_date").notNull().default(""),
@@ -305,4 +308,4 @@ export const jobOrders = pgTable("job_orders", {
   createdBy: text("created_by").notNull(),
   createdAt,
   updatedAt,
-});
+}, table => [uniqueIndex("job_orders_org_number").on(table.organizationId, table.number)]);
