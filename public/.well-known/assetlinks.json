@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.teknolikha.businesscenter",
+      "sha256_cert_fingerprints": ["4D:BC:FC:3A:75:AC:5D:94:AE:8E:D1:A9:63:A2:91:0C:31:17:24:B6:7E:B8:AE:14:61:A2:CD:9F:3F:7E:7B:C2"]
+    }
+  }
+]
