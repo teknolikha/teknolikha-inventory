@@ -579,6 +579,15 @@ async function deleteExpenseCategory(data: RecordInput) {
   return record.name;
 }
 
+// The GCash QR arrives as a small picture (data URL) made in the browser; anything else is refused.
+function gcashQrPicture(value: unknown) {
+  const picture = text(value);
+  if (!picture) return "";
+  if (!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(picture)) throw new AppAccessError("The GCash QR must be a PNG or JPG picture.");
+  if (picture.length > 700_000) throw new AppAccessError("The GCash QR picture is too large. Please use a smaller screenshot.");
+  return picture;
+}
+
 async function saveOrganization(data: RecordInput) {
   const db = getDb();
   await db
@@ -592,6 +601,9 @@ async function saveOrganization(data: RecordInput) {
       invoicePrefix: text(data.invoicePrefix, "TKI-INV"),
       quotePrefix: text(data.quotePrefix, "TKI-QT"),
       paymentInstructions: text(data.paymentInstructions),
+      gcashName: text(data.gcashName),
+      gcashNumber: text(data.gcashNumber),
+      gcashQr: gcashQrPicture(data.gcashQr),
       updatedAt: new Date().toISOString(),
     })
     .where(eq(organizations.id, ORGANIZATION_ID));

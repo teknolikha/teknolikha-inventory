@@ -22,6 +22,7 @@ async function organizationAndCustomer(customerId: string) {
   const publicOrganization: PublicOrganization = {
     name: organization.name, address: organization.address, phone: organization.phone, email: organization.email, tin: organization.tin,
     logoUrl: organization.logoUrl, paymentInstructions: organization.paymentInstructions, pdfTemplates: organization.pdfTemplates,
+    gcashName: organization.gcashName, gcashNumber: organization.gcashNumber, gcashQr: organization.gcashQr,
   };
   const publicCustomer: PublicCustomer = {
     name: customer?.name || "Customer", contactName: customer?.contactName || "", billingAddress: customer?.billingAddress || "",

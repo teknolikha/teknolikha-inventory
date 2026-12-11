@@ -11,8 +11,9 @@ import { loadDocumentLogo, showPrintablePdf } from "../../lib/document-print";
 import { jobOrderReference, jobOrderStatusLabel, type JobOrderRecord } from "../../lib/job-orders";
 import { DocumentView } from "../document-view";
 import { OrderTable, SizeSummary } from "../job-order-table";
+import { GcashPay } from "./gcash-pay";
 
-export type PublicOrganization = Pick<AppSnapshot["organization"], "name" | "address" | "phone" | "email" | "tin" | "logoUrl" | "paymentInstructions" | "pdfTemplates">;
+export type PublicOrganization = Pick<AppSnapshot["organization"], "name" | "address" | "phone" | "email" | "tin" | "logoUrl" | "paymentInstructions" | "pdfTemplates" | "gcashName" | "gcashNumber" | "gcashQr">;
 export type PublicCustomer = { name: string; contactName: string; billingAddress: string; tin: string; phone: string };
 
 const primary = "inline-flex items-center justify-center rounded-xl bg-linear-110 from-brand-2 to-brand-purple px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-brand/25 disabled:opacity-60";
@@ -60,12 +61,13 @@ function useDownloads(title: string, filename: string, logoUrl: string, build: (
 }
 
 // Page frame: business header, the document, payment instructions and a thank-you line.
-function Shell({ organization, kindLabel, reference, notice, showPayment, children }: {
+function Shell({ organization, kindLabel, reference, notice, showPayment, pay, children }: {
   organization: PublicOrganization;
   kindLabel: string;
   reference: string;
   notice?: string;
   showPayment?: boolean;
+  pay?: ReactNode;
   children: ReactNode;
 }) {
   return <main className="min-h-screen px-4 py-8 sm:py-12">
@@ -84,6 +86,7 @@ function Shell({ organization, kindLabel, reference, notice, showPayment, childr
         </div>
       </header>
       {notice && <p role="status" className="rounded-xl bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-700">{notice}</p>}
+      {pay}
       <section className={card}>{children}</section>
       {showPayment && organization.paymentInstructions && <section className={`${card} text-sm`}>
         <h2 className="font-bold text-slate-900">How to pay</h2>
@@ -118,7 +121,12 @@ export function CustomerDocument(props: DocumentProps) {
   });
   const notice = kind === "invoice" && doc.status === "void" ? "This invoice has been cancelled."
     : kind === "quote" && doc.status === "declined" ? "This quote has been declined." : undefined;
-  return <Shell organization={organization} kindLabel={type} reference={doc.number} notice={notice} showPayment={kind === "invoice"}>
+  // GCash box: invoices that still have a balance, when the business has set up its GCash QR or number.
+  const balance = kind === "invoice" ? Math.max(0, props.doc.total - props.doc.paidAmount) : 0;
+  const pay = kind === "invoice" && doc.status !== "void" && balance > 0 && (organization.gcashQr || organization.gcashNumber)
+    ? <GcashPay balance={balance} reference={doc.number} name={organization.gcashName} number={organization.gcashNumber} qr={organization.gcashQr} />
+    : undefined;
+  return <Shell organization={organization} kindLabel={type} reference={doc.number} notice={notice} showPayment={kind === "invoice"} pay={pay}>
     <DocumentView kind={kind} doc={doc} customerName={customer.name} lines={lines} itemName={itemName} actions={buttons}>{message}</DocumentView>
   </Shell>;
 }

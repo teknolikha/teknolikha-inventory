@@ -43,6 +43,10 @@ export const organizations = pgTable("organizations", {
   invoicePrefix: text("invoice_prefix").notNull().default("TKI-INV"),
   quotePrefix: text("quote_prefix").notNull().default("TKI-QT"),
   paymentInstructions: text("payment_instructions").notNull().default(""),
+  // GCash details for the "Pay via GCash" box on customer invoice links. The QR is a small picture kept as a data URL.
+  gcashName: text("gcash_name").notNull().default(""),
+  gcashNumber: text("gcash_number").notNull().default(""),
+  gcashQr: text("gcash_qr").notNull().default(""),
   createdAt,
   updatedAt,
 });
