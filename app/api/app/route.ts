@@ -231,6 +231,8 @@ async function saveItem(data: RecordInput) {
     name: required(data.name, "Item name"),
     description: text(data.description),
     itemType: text(data.itemType),
+    tracksStock: data.tracksStock === true ? 1 : 0,
+    stockQuantity: data.tracksStock === true ? Math.max(0, Math.min(1_000_000, Math.floor(Number(data.stockQuantity) || 0))) : 0,
     unit: text(data.unit) || "pc",
     sellingPrice: toCents(data.sellingPrice),
     isActive: data.isActive === false ? 0 : 1,

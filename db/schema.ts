@@ -102,6 +102,9 @@ export const items = pgTable(
     sku: text("sku").notNull().default(""),
     // Optional grouping such as "T-shirt", "Jersey" or "Service".
     itemType: text("item_type").notNull().default(""),
+    // Items that are kept in stock (e.g. ready-made T-shirts) record how many are available; others leave it off.
+    tracksStock: integer("tracks_stock").notNull().default(0),
+    stockQuantity: integer("stock_quantity").notNull().default(0),
     unit: text("unit").notNull().default("piece"),
     sellingPrice: integer("selling_price").notNull().default(0),
     isActive: integer("is_active").notNull().default(1),

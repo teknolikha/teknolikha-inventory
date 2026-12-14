@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useId, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 
-type CatalogItem = { id: string; name: string; itemType: string; isActive: number };
+type CatalogItem = { id: string; name: string; itemType: string; isActive: number; tracksStock: number; stockQuantity: number };
 
 export function InvoiceItemPicker({ items, itemId, itemName, customLine, onSelect }: {
   items: CatalogItem[];
@@ -61,7 +61,7 @@ export function InvoiceItemPicker({ items, itemId, itemName, customLine, onSelec
   if (open) {
     const catalog = items.filter(item => (item.isActive || item.id === itemId) &&
       (browse || item.name.toLocaleLowerCase().includes(term) || item.itemType.toLocaleLowerCase().includes(term)));
-    for (const item of catalog) options.push({ id: item.id, label: item.name, hint: item.itemType });
+    for (const item of catalog) options.push({ id: item.id, label: item.name, hint: [item.itemType, item.tracksStock ? (item.stockQuantity > 0 ? item.stockQuantity.toLocaleString("en-PH") + " in stock" : "Out of stock") : ""].filter(Boolean).join(" · ") });
     if (browse) options.push({ id: "", label: "Custom line", hint: "" });
     options.push({ id: "__new", label: "+ New item", hint: "" });
   }
