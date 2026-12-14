@@ -27,8 +27,25 @@ export type JobOrderRecord = {
 
 // Pieces per size, for the production summary. Uses a Qty column when there is one,
 // otherwise each row counts as one piece.
+// Smallest to largest: kids' number sizes first, then 4XS, 3XS, 2XS, XS, S, M, L, XL, 2XL … 6XL.
+// Spelled-out forms count too (XXS = 2XS, XXL = 2XL, Small = S). Anything else goes last, in its typed order.
+const LETTER_SIZES = ["4XS", "3XS", "2XS", "XS", "S", "M", "L", "XL", "2XL", "3XL", "4XL", "5XL", "6XL"];
+const SIZE_WORDS: Record<string, string> = { "EXTRA SMALL": "XS", SMALL: "S", MEDIUM: "M", LARGE: "L", "EXTRA LARGE": "XL" };
+export function sizeRank(size: string) {
+  let label = size.trim().toUpperCase().replace(/\s+/g, " ");
+  if (/^\d+(\.\d+)?$/.test(label)) return Number(label);
+  label = SIZE_WORDS[label] ?? label;
+  // XXS → 2XS, XXXL → 3XL, and so on.
+  const repeated = /^(X{2,6})(S|L)$/.exec(label);
+  if (repeated) label = repeated[1].length + "X" + repeated[2];
+  const index = LETTER_SIZES.indexOf(label);
+  return index >= 0 ? 1000 + index : 2000;
+}
+
+export const isSizeColumn = (column: string) => /^sizes?$/i.test(column.trim());
+
 export function sizeSummary(columns: string[], rows: string[][]) {
-  const sizeIndex = columns.findIndex(c => /^sizes?$/i.test(c.trim()));
+  const sizeIndex = columns.findIndex(isSizeColumn);
   const qtyIndex = columns.findIndex(c => /^(qty|quantity|pcs)$/i.test(c.trim()));
   const pieces = (row: string[]) => {
     if (qtyIndex < 0) return 1;
@@ -45,7 +62,8 @@ export function sizeSummary(columns: string[], rows: string[][]) {
     entry.count += pieces(row);
     counts.set(label.toUpperCase(), entry);
   }
-  return { total, sizes: [...counts.values()].map(e => [e.label, e.count] as [string, number]) };
+  const sizes = [...counts.values()].map(e => [e.label, e.count] as [string, number]);
+  return { total, sizes: sizes.sort((a, b) => sizeRank(a[0]) - sizeRank(b[0])) };
 }
 
 // Reference shown on the job order and in its address, e.g. JO-001.

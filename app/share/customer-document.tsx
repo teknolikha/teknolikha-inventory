@@ -147,7 +147,7 @@ export function CustomerJobOrder({ order, customer, organization }: { order: Job
         <dt className="text-slate-500">Status</dt><dd className="font-semibold text-brand">{jobOrderStatusLabel[order.status]}</dd>
         {order.notes && <><dt className="text-slate-500">Notes</dt><dd className="whitespace-pre-wrap">{order.notes}</dd></>}
       </dl>
-      <OrderTable columns={order.columns} rows={order.rows} />
+      <OrderTable sortable columns={order.columns} rows={order.rows} />
       <SizeSummary columns={order.columns} rows={order.rows} />
       <p className="text-xs text-slate-500">Please check every name, number and size. Tell us right away if anything needs changing.</p>
       <div className="flex flex-wrap gap-2 border-t border-slate-100 pt-4">{buttons}</div>

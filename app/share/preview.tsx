@@ -15,15 +15,6 @@ export type Preview = CardData;
 
 const peso = (cents: number) => "₱" + (cents / 100).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-// Smallest to largest: kids' number sizes first, then XXS…5XL; anything else keeps its place at the end.
-const LETTER_SIZES = ["XXS", "XS", "S", "M", "L", "XL", "XXL", "2XL", "XXXL", "3XL", "4XL", "5XL"];
-function sizeRank(size: string) {
-  const label = size.trim().toUpperCase();
-  if (/^\d+$/.test(label)) return Number(label);
-  const index = LETTER_SIZES.indexOf(label);
-  return index >= 0 ? 1000 + index : 2000;
-}
-
 export async function preview(kind: Kind, slug: string): Promise<Preview | null> {
   if (kind === "invoices") {
     const data = await loadSharedInvoice(slug);
@@ -45,7 +36,7 @@ export async function preview(kind: Kind, slug: string): Promise<Preview | null>
   return { kindLabel: "Job order", reference: jobOrderReference(data.order), business: data.organization.name, customer: data.customer.name,
     amountLabel: "Pieces", amount: `${pieces} pcs`, detail: jobOrderStatusLabel[data.order.status] + (data.order.subject ? " · " + data.order.subject : ""),
     // Pieces per size for the card, e.g. "XS-1, S-2, M-7"; none when the list has no Size column.
-    list: sizes.length ? { label: "Sizes", text: [...sizes].sort((x, y) => sizeRank(x[0]) - sizeRank(y[0])).map(([size, count]) => `${size}-${count}`).join(", ") } : undefined };
+    list: sizes.length ? { label: "Sizes", text: sizes.map(([size, count]) => `${size}-${count}`).join(", ") } : undefined };
 }
 
 // The address the page was opened on, so preview links point back to the same site.
