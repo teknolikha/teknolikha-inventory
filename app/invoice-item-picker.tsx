@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useId, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 
-type CatalogItem = { id: string; name: string; sku: string; isActive: number };
+type CatalogItem = { id: string; name: string; itemType: string; isActive: number };
 
 export function InvoiceItemPicker({ items, itemId, itemName, customLine, onSelect }: {
   items: CatalogItem[];
@@ -57,13 +57,13 @@ export function InvoiceItemPicker({ items, itemId, itemName, customLine, onSelec
       list.hidePopover();
     };
   }, [open]);
-  const options: { id: string; label: string; sku: string }[] = [];
+  const options: { id: string; label: string; hint: string }[] = [];
   if (open) {
     const catalog = items.filter(item => (item.isActive || item.id === itemId) &&
-      (browse || item.name.toLocaleLowerCase().includes(term) || item.sku.toLocaleLowerCase().includes(term)));
-    for (const item of catalog) options.push({ id: item.id, label: item.name, sku: item.sku });
-    if (browse) options.push({ id: "", label: "Custom line", sku: "" });
-    options.push({ id: "__new", label: "+ New item", sku: "" });
+      (browse || item.name.toLocaleLowerCase().includes(term) || item.itemType.toLocaleLowerCase().includes(term)));
+    for (const item of catalog) options.push({ id: item.id, label: item.name, hint: item.itemType });
+    if (browse) options.push({ id: "", label: "Custom line", hint: "" });
+    options.push({ id: "__new", label: "+ New item", hint: "" });
   }
 
   function close() { setQuery(null); setBrowse(false); setActive(-1); }
@@ -102,7 +102,7 @@ export function InvoiceItemPicker({ items, itemId, itemName, customLine, onSelec
       {options.map((option, i) => <li role="option" key={option.id} id={listId + "-" + i} aria-selected={active === i}
         className={"cursor-pointer break-words px-3 py-2 hover:bg-slate-100 " + (active === i ? "bg-slate-100" : "")}
         onMouseDown={e => e.preventDefault()} onClick={() => choose(option.id)}>
-        {option.label}{option.sku && <span className="ml-2 text-xs text-slate-500">{option.sku}</span>}
+        {option.label}{option.hint && <span className="ml-2 text-xs text-slate-500">{option.hint}</span>}
       </li>)}
     </ul>}
   </div>;

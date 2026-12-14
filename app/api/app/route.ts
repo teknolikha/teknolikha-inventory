@@ -230,7 +230,7 @@ async function saveItem(data: RecordInput) {
   const values = {
     name: required(data.name, "Item name"),
     description: text(data.description),
-    sku: text(data.sku),
+    itemType: text(data.itemType),
     unit: text(data.unit) || "pc",
     sellingPrice: toCents(data.sellingPrice),
     isActive: data.isActive === false ? 0 : 1,

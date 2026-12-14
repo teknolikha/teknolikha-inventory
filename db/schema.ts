@@ -98,7 +98,10 @@ export const items = pgTable(
     organizationId: text("organization_id").notNull(),
     name: text("name").notNull(),
     description: text("description").notNull().default(""),
+    // No longer shown in the app (kept so older codes are not lost).
     sku: text("sku").notNull().default(""),
+    // Optional grouping such as "T-shirt", "Jersey" or "Service".
+    itemType: text("item_type").notNull().default(""),
     unit: text("unit").notNull().default("piece"),
     sellingPrice: integer("selling_price").notNull().default(0),
     isActive: integer("is_active").notNull().default(1),
