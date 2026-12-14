@@ -227,14 +227,23 @@ async function saveItem(data: RecordInput) {
   const db = getDb();
   const now = new Date().toISOString();
   const id = asId(data.id);
+  const name = required(data.name, "Item name");
+  // A price is required: blank, zero or negative prices are refused.
+  if (typeof data.sellingPrice !== "number" && (typeof data.sellingPrice !== "string" || !data.sellingPrice.trim())) throw new AppAccessError("Selling price is required.");
+  const sellingPrice = toCents(data.sellingPrice);
+  if (!(sellingPrice > 0)) throw new AppAccessError("Enter a selling price greater than ₱0.00.");
+  // Names are unique, ignoring capitals and spaces at the ends (the database enforces this too).
+  const [sameName] = await db.select({ id: items.id }).from(items)
+    .where(and(eq(items.organizationId, ORGANIZATION_ID), sql`lower(trim(${items.name})) = lower(${name})`)).limit(1);
+  if (sameName && sameName.id !== id) throw new AppAccessError(`An item named "${name}" already exists. Use a different name or edit that item.`);
   const values = {
-    name: required(data.name, "Item name"),
+    name,
     description: text(data.description),
     itemType: text(data.itemType),
     tracksStock: data.tracksStock === true ? 1 : 0,
     stockQuantity: data.tracksStock === true ? Math.max(0, Math.min(1_000_000, Math.floor(Number(data.stockQuantity) || 0))) : 0,
     unit: text(data.unit) || "pc",
-    sellingPrice: toCents(data.sellingPrice),
+    sellingPrice,
     isActive: data.isActive === false ? 0 : 1,
     updatedAt: now,
   };

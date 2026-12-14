@@ -111,7 +111,11 @@ export const items = pgTable(
     createdAt,
     updatedAt,
   },
-  (table) => [index("items_organization_idx").on(table.organizationId)],
+  (table) => [
+    index("items_organization_idx").on(table.organizationId),
+    // Item names are unique per business, ignoring capitals and spaces at the ends.
+    uniqueIndex("items_name_unique").on(table.organizationId, sql`lower(trim(${table.name}))`),
+  ],
 );
 
 export const quotes = pgTable(

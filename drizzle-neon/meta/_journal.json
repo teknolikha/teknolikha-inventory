@@ -33,6 +33,7 @@
     { "idx": 16, "version": "7", "when": 1796601613000, "tag": "0016_quote_job_order_share_token", "breakpoints": true },
     { "idx": 17, "version": "7", "when": 1796601614000, "tag": "0017_organization_gcash", "breakpoints": true },
     { "idx": 18, "version": "7", "when": 1796601615000, "tag": "0018_item_type", "breakpoints": true },
-    { "idx": 19, "version": "7", "when": 1796601616000, "tag": "0019_item_stock", "breakpoints": true }
+    { "idx": 19, "version": "7", "when": 1796601616000, "tag": "0019_item_stock", "breakpoints": true },
+    { "idx": 20, "version": "7", "when": 1796601617000, "tag": "0020_item_name_unique", "breakpoints": true }
   ]
 }
