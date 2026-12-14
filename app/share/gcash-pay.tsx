@@ -16,6 +16,10 @@ const ANDROID_OPEN = `intent:#Intent;action=android.intent.action.MAIN;category=
 
 type Platform = "android" | "ios" | "desktop";
 
+// Messenger, Facebook, Instagram and other apps show links in their own built-in browser. On Android it cannot
+// open other apps: the GCash link ends on a "Web page not available" error. There we guide the customer instead.
+const IN_APP_BROWSER = /FBAN|FBAV|FB_IAB|FB4A|FBIOS|Messenger|Instagram|Line\/|TikTok|musical_ly|; wv\)/i;
+
 const amountText = (cents: number) => (cents / 100).toFixed(2);
 const peso = (cents: number) => "₱" + (cents / 100).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const gcashBlue = "bg-[#007cff] text-white hover:bg-[#006ae0]";
@@ -33,12 +37,15 @@ export function GcashPay({ balance, reference, name, number, qr }: { balance: nu
 
 function GcashPopup({ balance, reference, name, number, qr, onClose }: { balance: number; reference: string; name: string; number: string; qr: string; onClose: () => void }) {
   const [platform, setPlatform] = useState<Platform>("desktop");
+  const [inApp, setInApp] = useState(false);
+  const [blocked, setBlocked] = useState(false);
   const [copied, setCopied] = useState("");
 
   useEffect(() => {
     const agent = navigator.userAgent;
     // The phone type is only known in the browser.
     // eslint-disable-next-line react-hooks/set-state-in-effect
+    setInApp(IN_APP_BROWSER.test(agent));
     setPlatform(/android/i.test(agent) ? "android" : /iphone|ipad|ipod/i.test(agent) || (/macintosh/i.test(agent) && navigator.maxTouchPoints > 1) ? "ios" : "desktop");
     // Esc closes; the page behind does not scroll while the popup is open.
     const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); };
@@ -55,6 +62,7 @@ function GcashPopup({ balance, reference, name, number, qr, onClose }: { balance
   }
   async function openGcash() {
     await copy("amount", amountText(balance));
+    if (platform === "android" && inApp) { setBlocked(true); return; }
     window.location.href = platform === "ios" ? APP_STORE : ANDROID_OPEN;
   }
 
@@ -80,6 +88,11 @@ function GcashPopup({ balance, reference, name, number, qr, onClose }: { balance
 
         {phone && <button type="button" onClick={() => void openGcash()} className={`w-full rounded-xl px-4 py-3 text-base font-bold ${gcashBlue}`}>Open GCash</button>}
         {copied === "amount" && <p role="status" className="-mt-2 text-center text-xs font-semibold text-emerald-700">Amount copied. Paste it in GCash.</p>}
+        {blocked && <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-900">
+          <p className="font-semibold">Messenger can&apos;t open the GCash app from here.</p>
+          <p className="mt-1">Tap <b>⋮</b> or <b>⋯</b> at the top right, choose <b>Open in browser</b> (Chrome), then tap <b>Open GCash</b> again.</p>
+          <p className="mt-1">Or open GCash yourself: {qr ? <>long-press the QR above to save it, then in GCash tap <b>QR → Upload QR</b>.</> : <>tap <b>Send Money</b> and use the number below.</>}</p>
+        </div>}
 
         <ol className="list-decimal space-y-1 pl-5 text-sm leading-6 text-slate-600">
           {phone && qr ? <li>Save the QR, then in GCash tap <b>QR → Upload QR</b>.</li> : <li>In GCash, tap <b>QR</b> and scan the code{!qr && number ? <>, or <b>Send Money</b> to the number below</> : null}.</li>}
