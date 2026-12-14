@@ -680,7 +680,7 @@ function ItemsView({ items, onAdd, onEdit, onDelete }: { items: Item[]; onAdd: (
     { label: "Item name", value: i => i.name, render: i => <button className="font-semibold text-blue-700 hover:underline" onClick={() => onEdit(i.id)}>{i.name}</button> },
     { label: "Type", value: i => i.itemType },
     { label: "Description", value: i => i.description },
-    { label: "Stock", value: i => i.tracksStock ? i.stockQuantity : -1, render: i => i.tracksStock ? <span className={i.stockQuantity > 0 ? "font-semibold text-slate-900" : "font-semibold text-rose-600"}>{i.stockQuantity > 0 ? i.stockQuantity.toLocaleString("en-PH") : "Out of stock"}</span> : <span className="text-slate-400">—</span>, numeric: true },
+    { label: "Stock", value: i => i.tracksStock ? i.stockQuantity : -1, render: i => i.tracksStock ? <span className={i.stockQuantity > 0 ? "font-semibold text-slate-900" : "font-semibold text-rose-600"}>{i.stockQuantity > 0 ? i.stockQuantity.toLocaleString("en-PH") : i.stockQuantity < 0 ? `Out of stock (${i.stockQuantity})` : "Out of stock"}</span> : <span className="text-slate-400">—</span>, numeric: true },
     { label: "Unit", value: i => i.unit },
     { label: "Selling price", value: i => i.sellingPrice, render: i => money(i.sellingPrice), numeric: true },
     { label: "Status", value: i => i.isActive ? "Active" : "Archived", render: i => <span className={i.isActive ? "text-emerald-700" : "text-slate-500"}>{i.isActive ? "Active" : "Archived"}</span> },

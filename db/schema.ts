@@ -190,6 +190,9 @@ export const invoices = pgTable(
     paidAmount: integer("paid_amount").notNull().default(0),
     // Secret code in the customer link; empty until a link is created.
     shareToken: text("share_token"),
+    // Pieces this invoice has taken from item stock, by item id. Saving, voiding or deleting the invoice
+    // applies only the difference, so stock is never deducted twice.
+    stockDeducted: jsonb("stock_deducted").$type<Record<string, number>>().notNull().default({}),
     createdBy: text("created_by").notNull(),
     createdAt,
     updatedAt,

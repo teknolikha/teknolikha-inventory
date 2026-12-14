@@ -8,6 +8,7 @@ import { orderSources, orderStages } from "../../../lib/orders";
 import { WALK_IN_ID, WALK_IN_NAME } from "../../../lib/walk-in";
 import { newShareToken } from "../../../lib/customer-link";
 import { getDb, withWriteTransaction } from "../../../db";
+import { syncInvoiceStock } from "../../../lib/invoice-stock";
 import {
   activityLogs,
   archivedYears,
@@ -369,6 +370,8 @@ async function convertQuote(data: RecordInput, memberId: string) {
     .update(quotes)
     .set({ convertedInvoiceId: invoiceId, updatedAt: new Date().toISOString() })
     .where(eq(quotes.id, quote.id));
+  // A converted quote becomes an issued invoice, so its stocked items are taken now.
+  await syncInvoiceStock(invoiceId);
   return invoiceId;
 }
 
@@ -419,6 +422,7 @@ async function saveInvoice(data: RecordInput, memberId: string) {
     await db.update(invoices).set({ ...values, status: paymentStatus }).where(eq(invoices.id, id));
     await db.delete(invoiceItems).where(eq(invoiceItems.invoiceId, id));
     await db.insert(invoiceItems).values(lines.map((line) => ({ ...line, invoiceId: id })));
+    await syncInvoiceStock(id);
     return id;
   }
 
@@ -444,6 +448,7 @@ async function saveInvoice(data: RecordInput, memberId: string) {
   const entries = db.insert(invoiceItems).values(lines.map((line) => ({ ...line, invoiceId })));
   await create;
   await entries;
+  await syncInvoiceStock(invoiceId);
   if (amount) {
     await db.insert(payments).values({
       id: newId(), invoiceId, amount, createdBy: memberId,
@@ -461,6 +466,7 @@ async function deleteInvoice(data: RecordInput) {
   if (invoice.status !== "draft") {
     throw new AppAccessError("Only Draft invoices may be deleted. Void an issued invoice instead.");
   }
+  await syncInvoiceStock(id, true);
   await db.delete(invoiceItems).where(eq(invoiceItems.invoiceId, id));
   await db.delete(payments).where(eq(payments.invoiceId, id));
   await db.delete(invoices).where(eq(invoices.id, id));
@@ -500,6 +506,7 @@ async function voidInvoice(data: RecordInput) {
     .update(invoices)
     .set({ status: "void", updatedAt: new Date().toISOString() })
     .where(eq(invoices.id, invoice.id));
+  await syncInvoiceStock(invoice.id);
 }
 
 async function saveExpense(data: RecordInput, member: AppMember) {
@@ -833,6 +840,7 @@ export async function POST(request: Request) {
             .where(and(eq(invoices.id, required(data.id, "Invoice")), eq(invoices.organizationId, ORGANIZATION_ID), eq(invoices.status, "draft")))
             .returning();
           if (!updated.length) throw new AppAccessError("Only draft invoices can be marked as sent.");
+          await syncInvoiceStock(updated[0].id);
           reference = updated[0].number;
           event = "Mark invoice sent";
           break;
