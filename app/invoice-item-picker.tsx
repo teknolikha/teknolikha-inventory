@@ -60,7 +60,8 @@ export function InvoiceItemPicker({ items, itemId, itemName, customLine, onSelec
   const options: { id: string; label: string; hint: string }[] = [];
   if (open) {
     const catalog = items.filter(item => (item.isActive || item.id === itemId) &&
-      (browse || item.name.toLocaleLowerCase().includes(term) || item.itemType.toLocaleLowerCase().includes(term)));
+      (browse || item.name.toLocaleLowerCase().includes(term) || item.itemType.toLocaleLowerCase().includes(term)))
+      .sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true, sensitivity: "base" }));
     for (const item of catalog) options.push({ id: item.id, label: item.name, hint: [item.itemType, item.tracksStock ? (item.stockQuantity > 0 ? item.stockQuantity.toLocaleString("en-PH") + " in stock" : "Out of stock") : ""].filter(Boolean).join(" · ") });
     if (browse) options.push({ id: "", label: "Custom line", hint: "" });
     options.push({ id: "__new", label: "+ New item", hint: "" });

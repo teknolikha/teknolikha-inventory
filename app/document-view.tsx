@@ -35,7 +35,7 @@ const stageColor: Record<string, string> = {
 };
 
 // Read-only view of one invoice or quote: details, line items, totals, and the actions passed in.
-export function DocumentView({ doc, kind, customerName, lines, itemName, actions, children }: {
+export function DocumentView({ doc, kind, customerName, lines, itemName, actions, children, afterTotals }: {
   doc: Invoice | Quote;
   kind: "invoice" | "quote";
   customerName: string;
@@ -43,6 +43,8 @@ export function DocumentView({ doc, kind, customerName, lines, itemName, actions
   itemName: (itemId: string | null) => string;
   actions: ReactNode;
   children?: ReactNode;
+  // Shown under the totals, above the actions (the customer link puts the payment history here).
+  afterTotals?: ReactNode;
 }) {
   const invoice = kind === "invoice" ? doc as Invoice : null;
   const quote = kind === "quote" ? doc as Quote : null;
@@ -92,6 +94,7 @@ export function DocumentView({ doc, kind, customerName, lines, itemName, actions
         <div className="col-span-2 -mx-2 flex justify-between gap-6 rounded bg-brand-tint px-2 py-1 font-bold text-slate-900"><dt>Balance due</dt><dd>{money(Math.max(0, invoice.total - invoice.paidAmount))}</dd></div>
       </>}
     </dl>
+    {afterTotals}
     <div className="flex flex-wrap gap-2 border-t border-slate-100 pt-4">{actions}</div>
   </div>;
 }

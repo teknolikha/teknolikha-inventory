@@ -127,8 +127,34 @@ export function CustomerDocument(props: DocumentProps) {
     ? <GcashPay balance={balance} reference={doc.number} name={organization.gcashName} number={organization.gcashNumber} qr={organization.gcashQr} />
     : undefined;
   return <Shell organization={organization} kindLabel={type} reference={doc.number} notice={notice} showPayment={kind === "invoice"} pay={pay}>
-    <DocumentView kind={kind} doc={doc} customerName={customer.name} lines={lines} itemName={itemName} actions={buttons}>{message}</DocumentView>
+    <DocumentView kind={kind} doc={doc} customerName={customer.name} lines={lines} itemName={itemName} actions={buttons}
+      afterTotals={kind === "invoice" ? <PaymentHistory payments={props.payments} /> : undefined}>{message}</DocumentView>
   </Shell>;
+}
+
+const peso = (cents: number) => (cents / 100).toLocaleString("en-PH", { style: "currency", currency: "PHP" });
+
+// Every payment on the invoice, oldest first, so the customer can match it with their receipts.
+function PaymentHistory({ payments }: { payments: { paymentDate: string; method: string; amount: number }[] }) {
+  return <section className="grid gap-2">
+    <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">Payment history</h2>
+    {payments.length ? <div className="overflow-x-auto rounded-lg border border-slate-200">
+      <table className="w-full border-collapse text-left text-xs">
+        <thead className="bg-slate-50 text-slate-500"><tr>
+          <th className="px-3 py-2 font-semibold">Date</th><th className="px-3 py-2 font-semibold">Method</th><th className="px-3 py-2 text-right font-semibold">Amount</th>
+        </tr></thead>
+        <tbody className="divide-y divide-slate-100">{payments.map((payment, index) => <tr key={index}>
+          <td className="whitespace-nowrap px-3 py-2">{displayDate(payment.paymentDate)}</td>
+          <td className="px-3 py-2">{payment.method || "—"}</td>
+          <td className="whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums text-emerald-700">{peso(payment.amount)}</td>
+        </tr>)}</tbody>
+        {payments.length > 1 && <tfoot><tr className="border-t border-slate-200 bg-slate-50 font-bold text-slate-900">
+          <td className="px-3 py-2" colSpan={2}>Total paid</td>
+          <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{peso(payments.reduce((sum, payment) => sum + payment.amount, 0))}</td>
+        </tr></tfoot>}
+      </table>
+    </div> : <p className="rounded-lg border border-dashed border-slate-200 px-3 py-2 text-xs text-slate-500">No payments yet.</p>}
+  </section>;
 }
 
 // What the customer sees from a job order link: the order list to check, its size totals and downloads.
