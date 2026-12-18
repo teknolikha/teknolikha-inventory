@@ -26,7 +26,7 @@ import {
   Users,
   WalletCards,
   X,
-  CalendarDays, SquareKanban,
+  CalendarDays, SquareKanban, Sun, PackageX, Hammer,
 } from "lucide-react";
 import { CalendarView } from "./calendar-view";
 import { ProductionBoard } from "./production-board";
@@ -511,6 +511,67 @@ function groupBy<T, K extends keyof T>(items: T[], property: K) {
   return grouped;
 }
 
+// "Today" at a glance: pickups due (and late), cards being made, payments received today and low stock.
+// Cards and inventory are not in the app snapshot, so they are fetched here; if either fails, its list stays hidden.
+type TodayCard = { id: string; customerId: string; invoiceId: string | null; stage: string };
+type TodayStock = { id: string; name: string; unit: string; quantity: number; lowStock: number };
+function TodayPanel({ data, todayKey, setView, onFocus }: { data: AppSnapshot; todayKey: string; setView: (view: View) => void; onFocus: (label: string, ids: string[]) => void }) {
+  const [cards, setCards] = useState<TodayCard[] | null>(null);
+  const [stock, setStock] = useState<TodayStock[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    const load = <T,>(url: string, pick: (body: Record<string, unknown>) => T, set: (value: T) => void) =>
+      fetch(url).then(response => response.ok ? response.json() : null).then(body => { if (live && body) set(pick(body)); }).catch(() => undefined);
+    load("/api/production", body => (body.cards ?? []) as TodayCard[], setCards);
+    load("/api/inventory", body => (body.items ?? []) as TodayStock[], setStock);
+    return () => { live = false; };
+  }, []);
+  const live = data.invoices.filter(invoice => invoice.status !== "void" && invoice.orderProgress !== "Picked up");
+  const pickups = live.filter(invoice => invoice.pickupDate && String(invoice.pickupDate) <= todayKey)
+    .sort((a, b) => String(a.pickupDate).localeCompare(String(b.pickupDate)));
+  const making = (cards ?? []).filter(card => card.stage === "In production");
+  const paidToday = data.payments.filter(payment => payment.paymentDate === todayKey);
+  const low = (stock ?? []).filter(item => item.quantity <= 0 || item.quantity <= item.lowStock)
+    .sort((a, b) => a.quantity - b.quantity);
+  const invoiceOf = new Map(data.invoices.map(invoice => [invoice.id, invoice]));
+  const who = (customerId?: string | null) => customerId ? customerName(data.customers, customerId) : "—";
+  const shown = 4;
+  const more = (count: number) => count > shown ? <li className="px-3 py-1.5 text-xs font-semibold text-slate-400">and {count - shown} more</li> : null;
+  const box = (title: string, icon: ReactNode, count: number, total: string | null, action: () => void, body: ReactNode, empty: string, alert = false) =>
+    <article className="flex min-w-0 flex-col rounded-2xl bg-white shadow-sm ring-1 ring-brand/12">
+      <button type="button" onClick={action} className="flex items-center gap-2 border-b border-slate-100 px-4 py-3 text-left hover:bg-slate-50">
+        {icon}<span className="min-w-0 flex-1"><span className="block text-sm font-bold text-slate-900">{title}</span>{total && <span className="block text-xs font-semibold text-slate-500">{total}</span>}</span>
+        <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${count ? (alert ? "bg-rose-50 text-rose-700" : "bg-brand-tint text-brand-strong") : "bg-slate-100 text-slate-400"}`}>{count}</span>
+      </button>
+      {count ? <ul className="py-1 text-sm">{body}</ul> : <p className="px-4 py-3 text-sm text-slate-400">{empty}</p>}
+    </article>;
+  const row = (key: string, main: string, side: ReactNode, onClick: () => void) => <li key={key}>
+    <button type="button" onClick={onClick} className="flex w-full items-center justify-between gap-2 px-4 py-1.5 text-left hover:bg-slate-50">
+      <span className="min-w-0 truncate font-semibold text-slate-700">{main}</span><span className="shrink-0 text-xs">{side}</span>
+    </button></li>;
+  const lateCount = pickups.filter(invoice => String(invoice.pickupDate) < todayKey).length;
+  return <section aria-label="Today">
+    <h2 className="mb-2 flex items-center gap-2 font-bold text-slate-900"><Sun size={17} className="text-amber-500" /> Today <span className="text-sm font-medium text-slate-400">{displayDate(todayKey)}</span></h2>
+    <div className="stagger grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      {box("Pickups due", <CalendarDays size={17} className="text-amber-600" />, pickups.length, lateCount ? `${lateCount} late` : null,
+        () => onFocus("Pickups due today or late", pickups.map(i => i.id)),
+        <>{pickups.slice(0, shown).map(invoice => row(invoice.id, who(invoice.customerId),
+          String(invoice.pickupDate) < todayKey ? <span className="font-bold text-rose-700">Late · {displayDate(String(invoice.pickupDate))}</span> : <span className="font-semibold text-amber-700">Today</span>,
+          () => onFocus(invoice.number, [invoice.id])))}{more(pickups.length)}</>, "Nothing to hand over today.", lateCount > 0)}
+      {box("In production", <Hammer size={17} className="text-brand-strong" />, making.length, null, () => setView("production"),
+        <>{making.slice(0, shown).map(card => row(card.id, who(card.customerId), <span className="text-slate-500">{card.invoiceId ? invoiceOf.get(card.invoiceId)?.number ?? "" : ""}</span>, () => setView("production")))}{more(making.length)}</>,
+        cards === null ? "Loading…" : "No cards in production.")}
+      {box("Payments today", <ReceiptText size={17} className="text-emerald-600" />, paidToday.length, paidToday.length ? money(paidToday.reduce((sum, p) => sum + p.amount, 0)) : null, () => setView("payments"),
+        <>{paidToday.slice(0, shown).map(payment => { const invoice = invoiceOf.get(payment.invoiceId);
+          return row(payment.id, who(invoice?.customerId), <span className="font-semibold text-emerald-700">{money(payment.amount)} · {payment.method}</span>, () => invoice ? onFocus(invoice.number, [invoice.id]) : setView("payments")); })}{more(paidToday.length)}</>,
+        "No payments yet today.")}
+      {box("Low stock", <PackageX size={17} className="text-rose-600" />, low.length, null, () => setView("inventory"),
+        <>{low.slice(0, shown).map(item => row(item.id, item.name, <span className="font-bold text-rose-700">{item.quantity <= 0 ? "Out" : `${Number(item.quantity.toFixed(2))} ${item.unit} left`}</span>, () => setView("inventory")))}{more(low.length)}</>,
+        stock === null ? "Loading…" : "Everything is stocked.", true)}
+    </div>
+  </section>;
+}
+
 function Dashboard({ data, period, setPeriod, setView, onFocus, onNewOrder, onNewExpense }: { data: AppSnapshot; period: Period; setPeriod: (period: Period) => void; setView: (view: View) => void; onFocus: (label: string, ids: string[]) => void; onNewOrder: () => void; onNewExpense: () => void }) {
   const isAdmin = data.member.role === "admin";
   const now = new Date();
@@ -585,6 +646,7 @@ function Dashboard({ data, period, setPeriod, setView, onFocus, onNewOrder, onNe
         <button onClick={onNewExpense} className={secondaryButton}>New expense</button>
       </div>
     </section>
+    <TodayPanel data={data} todayKey={todayKey} setView={setView} onFocus={onFocus} />
     <section aria-label="Today's work">
       <h2 className="mb-2 font-bold text-slate-900">Today&apos;s work</h2>
       <div className="stagger grid grid-cols-2 gap-3 md:grid-cols-4">{work.map(tile => (

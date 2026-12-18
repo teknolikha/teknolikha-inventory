@@ -43,6 +43,7 @@
     { "idx": 26, "version": "7", "when": 1796601623000, "tag": "0026_production_card_assignee", "breakpoints": true },
     { "idx": 27, "version": "7", "when": 1796601624000, "tag": "0027_production_images", "breakpoints": true },
     { "idx": 28, "version": "7", "when": 1796601625000, "tag": "0028_notifications", "breakpoints": true },
-    { "idx": 29, "version": "7", "when": 1796601626000, "tag": "0029_job_order_invoice", "breakpoints": true }
+    { "idx": 29, "version": "7", "when": 1796601626000, "tag": "0029_job_order_invoice", "breakpoints": true },
+    { "idx": 30, "version": "7", "when": 1796601627000, "tag": "0030_daily_runs", "breakpoints": true }
   ]
 }

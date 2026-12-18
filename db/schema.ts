@@ -390,3 +390,11 @@ export const notifications = pgTable("notifications", {
   readAt: timestamp("read_at", { withTimezone: true, mode: "string" }),
   createdAt,
 }, table => [index("notifications_recipient_idx").on(table.recipientId, table.createdAt)]);
+
+// Jobs that run once a day, started by the first request after their time (e.g. morning pickup reminders).
+export const dailyRuns = pgTable("daily_runs", {
+  organizationId: text("organization_id").notNull(),
+  name: text("name").notNull(),
+  day: text("day").notNull(),
+  ranAt: timestamp("ran_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+}, table => [primaryKey({ name: "daily_runs_pk", columns: [table.organizationId, table.name, table.day] })]);

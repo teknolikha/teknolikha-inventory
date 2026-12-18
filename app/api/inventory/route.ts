@@ -3,6 +3,7 @@ import { auth } from "@/auth";
 import { getDb, withWriteTransaction } from "../../../db";
 import { inventoryItems, inventoryMovements } from "../../../db/schema";
 import { AppAccessError, ensureMember, requireAdmin } from "../../../lib/invoice-data";
+import { alertLowStock } from "../../../lib/reminders";
 
 const ORGANIZATION_ID = "teknolikha";
 
@@ -60,7 +61,10 @@ export async function POST(request: Request) {
         const values = { name: words(body.name, 120), category: words(body.category, 60), unit: words(body.unit, 20) || "pcs", lowStock: amount(body.lowStock) };
         if (!values.name) throw new AppAccessError("Enter the item name.");
         if (body.id) {
-          await db.update(inventoryItems).set(values).where(own(String(body.id)));
+          const [before] = await db.select().from(inventoryItems).where(own(String(body.id)));
+          const [saved] = await db.update(inventoryItems).set(values).where(own(String(body.id))).returning();
+          // A raised alert level can make an item low without any stock moving.
+          if (before && saved) await alertLowStock(saved, before.quantity <= before.lowStock ? -1 : Infinity, member.name);
         } else {
           const id = crypto.randomUUID();
           const quantity = amount(body.quantity);
@@ -78,6 +82,7 @@ export async function POST(request: Request) {
           .returning();
         if (!updated.length) throw new AppAccessError("Not enough stock for that quantity.");
         await move(updated[0].id, change, words(body.note, 200));
+        await alertLowStock(updated[0], updated[0].quantity - change, member.name);
       } else {
         throw new AppAccessError("Unknown inventory action.");
       }

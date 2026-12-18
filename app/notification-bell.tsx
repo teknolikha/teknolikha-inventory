@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Popover } from "radix-ui";
-import { Bell, CheckCheck, FileText, SquareKanban, Wallet } from "lucide-react";
+import { AlarmClock, Bell, CheckCheck, FileText, PackageX, SquareKanban, Wallet } from "lucide-react";
 
 // The bell in the top bar: new card assignments for everyone, invoice and payment news for admins.
 // Checks every 30 seconds and whenever the tab comes back into view.
@@ -13,6 +13,8 @@ const ICONS: Record<string, { icon: typeof Bell; color: string }> = {
   assignment: { icon: SquareKanban, color: "bg-brand-tint text-brand-strong" },
   payment: { icon: Wallet, color: "bg-emerald-50 text-emerald-700" },
   invoice: { icon: FileText, color: "bg-sky-50 text-sky-700" },
+  reminder: { icon: AlarmClock, color: "bg-amber-50 text-amber-700" },
+  stock: { icon: PackageX, color: "bg-rose-50 text-rose-700" },
 };
 
 function ago(value: string) {
