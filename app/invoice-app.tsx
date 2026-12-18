@@ -26,7 +26,13 @@ import {
   Users,
   WalletCards,
   X,
+  CalendarDays, SquareKanban,
 } from "lucide-react";
+import { CalendarView } from "./calendar-view";
+import { ProductionBoard } from "./production-board";
+import { NotificationBell } from "./notification-bell";
+import { AppPreferencesSync, AppearanceSettings } from "./app-preferences";
+import { useLocalSetting } from "../lib/local-setting";
 import type { AppSnapshot } from "../lib/invoice-data";
 import { discountLabel, displayDate, documentTotals, type DiscountType } from "../lib/document-format";
 import { pieceUnit, unpackDescription } from "../lib/document-lines";
@@ -48,7 +54,7 @@ import { GcashSettings } from "./gcash-settings";
 import { DocumentView, quoteStatusColor, SharedLinkBox } from "./document-view";
 import { copyText, customerLink, warmPreview } from "../lib/customer-link";
 import { savedTemplate, type PdfTemplate, type DocumentKind } from "../lib/pdf-template";
-import { pathForRoute, routeFromPathname, type AppView } from "../lib/app-routes";
+import { pathForRoute, routeFromPathname, type AppView, VIEW_PATHS } from "../lib/app-routes";
 type View = AppView;
 type Period = "daily" | "weekly" | "monthly" | "yearly";
 type ModalState =
@@ -187,7 +193,10 @@ export default function InvoiceApp({ initialData, initialPath }: { initialData: 
   const quoteItemsByQuote = useMemo(() => groupBy(data.quoteItems, "quoteId"), [data.quoteItems]);
   const invoiceItemsByInvoice = useMemo(() => groupBy(data.invoiceItems, "invoiceId"), [data.invoiceItems]);
   // The invoice or quote opened from the address, e.g. /invoices/tkn-inv-2026-0013.
-  const viewedInvoice = view === "invoices" && route.ref ? data.invoices.find((entry) => entry.number.toLowerCase() === route.ref) : undefined;
+  // Opened from a Production Board card: shown over the board without leaving it.
+  const [peekInvoice, setPeekInvoice] = useState<string | null>(null);
+  const peeked = view === "production" && peekInvoice ? data.invoices.find((entry) => entry.number === peekInvoice) : undefined;
+  const viewedInvoice = view === "invoices" && route.ref ? data.invoices.find((entry) => entry.number.toLowerCase() === route.ref) : peeked;
   const viewedQuote = view === "quotes" && route.ref ? data.quotes.find((entry) => entry.number.toLowerCase() === route.ref) : undefined;
   const missingDocument = (view === "invoices" || view === "quotes") && route.ref && !viewedInvoice && !viewedQuote;
   const catalogName = (itemId: string | null) => (itemId && itemById.get(itemId)?.name) || "";
@@ -224,6 +233,14 @@ export default function InvoiceApp({ initialData, initialPath }: { initialData: 
   const createEntry: CreateEntry = (kind, payload, select) =>
     mutate(kind === "customer" ? "saveCustomer" : "saveItem", payload,
       kind === "customer" ? "Customer created" : "Item created", select);
+
+  // Fresh invoices after another screen (the production board) changed them.
+  async function reloadSnapshot() {
+    try {
+      const response = await fetch("/api/app", { cache: "no-store" });
+      if (response.ok) setData(await response.json());
+    } catch { /* the next save brings fresh data anyway */ }
+  }
 
   async function openHistory(invoiceId: string) {
     try {
@@ -313,6 +330,8 @@ export default function InvoiceApp({ initialData, initialPath }: { initialData: 
     { value: "quotes", label: "Quotes", icon: FileText },
     { value: "invoices", label: "Invoices", icon: ReceiptText },
     { value: "jobOrders", label: "Job Orders", icon: ClipboardList },
+    { value: "production", label: "Production Board", icon: SquareKanban },
+    { value: "calendar", label: "Calendar", icon: CalendarDays },
     { value: "payments", label: "Payments", icon: CircleDollarSign },
     { value: "inventory", label: "Inventory", icon: Package },
     { value: "rewards", label: "Rewards", icon: Gift },
@@ -331,6 +350,8 @@ export default function InvoiceApp({ initialData, initialPath }: { initialData: 
     expenses: { eyebrow: "Money out", title: "Expenses", description: "Record operational costs and manage expense categories." },
     payments: { eyebrow: "Money in", title: "Payments", description: "Check payments received by date and method." },
     jobOrders: { eyebrow: "Production", title: "Job Orders", description: "Save each customer's order list for production, pasted straight from a spreadsheet." },
+    production: { eyebrow: "Workshop", title: "Production Board", description: "Track each order from queued to done. Moving a card also updates its invoice's order progress." },
+    calendar: { eyebrow: "Schedule", title: "Calendar", description: "Pickups, payment due dates and Philippine holidays by month." },
     inventory: { eyebrow: "Stock", title: "Inventory", description: "Track materials and see what is running low." },
     logs: { eyebrow: "Activity", title: "Logs", description: "Review transactions recorded by your team." },
     reports: { eyebrow: "Business overview", title: "Reports", description: "Compare item sales, expenses and customer purchases." },
@@ -344,6 +365,7 @@ export default function InvoiceApp({ initialData, initialPath }: { initialData: 
 
   return (
     <div className={`min-h-screen bg-transparent text-slate-900 ${["invoices", "items", "rewards", "expenses"].includes(view) ? "w-full min-w-0 overflow-x-clip" : ""}`}>
+      <AppPreferencesSync />
       {mobileOpen ? <button className="fixed inset-0 z-30 bg-slate-950/25 lg:hidden" aria-label="Close navigation" onClick={() => setMobileOpen(false)} /> : null}
       <aside className={`fixed inset-y-0 left-0 z-40 overflow-y-auto flex w-[272px] flex-col bg-linear-to-b from-brand-strong to-brand-purple px-4 py-5 text-white transition-transform lg:translate-x-0 ${mobileOpen ? "translate-x-0" : "-translate-x-full"}`}>
         <div className="flex items-center gap-3 px-3">
@@ -379,6 +401,7 @@ export default function InvoiceApp({ initialData, initialPath }: { initialData: 
         <header className="sticky top-0 z-20 flex h-[74px] items-center justify-between border-b border-slate-200/80 bg-paper/85 px-4 backdrop-blur-xl sm:px-7 lg:px-9">
           <div className="flex items-center gap-3"><button onClick={() => setMobileOpen(true)} className="rounded-xl p-2 text-slate-600 hover:bg-white lg:hidden" aria-label="Open navigation"><Menu size={22} /></button><div><p className="hidden text-xs font-semibold text-slate-400 sm:block">{data.organization.name}</p><p className="text-sm font-bold text-slate-800 sm:hidden">{activeTitle.title.replace("Good day, ", "")}</p></div></div>
           <div className="flex items-center gap-2">
+            <NotificationBell onOpen={(next, ref) => { if (next in VIEW_PATHS) { setFocus(null); setMobileOpen(false); goTo(next as View, ref); } }} />
             {view === "customers" ? <button onClick={() => setModal({ kind: "customer" })} className={primaryButton}><Plus size={17} /> New customer</button> : null}
             {view === "items" ? <button onClick={() => setModal({ kind: "item" })} className={primaryButton}><Plus size={17} /> New item</button> : null}
             {view === "quotes" ? <button onClick={() => setModal({ kind: "quote" })} className={primaryButton}><Plus size={17} /> New quote</button> : null}
@@ -397,13 +420,15 @@ export default function InvoiceApp({ initialData, initialPath }: { initialData: 
           {view === "items" ? <ItemsView items={data.items} onAdd={() => setModal({ kind: "item" })} onEdit={(id) => setModal({ kind: "item", id })} onDelete={(id) => mutate("deleteItem", { id }, "Item deleted")} /> : null}
           {missingDocument && <p role="alert" className="mb-3 flex flex-wrap items-center gap-3 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900">{view === "invoices" ? "Invoice" : "Quote"} {route.ref?.toUpperCase()} was not found. It may have been deleted.<button className="font-bold underline" onClick={() => goTo(view)}>Show all {view}</button></p>}
           {view === "quotes" ? <QuotesView onView={(number) => goTo("quotes", number)} onCopyLink={(quote) => copyLinkFromRow("quotes", quote)} quotes={data.quotes} customers={customerById} onAdd={() => setModal({ kind: "quote" })} onEdit={(id) => setModal({ kind: "quote", id })} onDelete={(id) => mutate("deleteQuote", { id }, "Quote deleted")} onApprove={(id) => mutate("saveQuote", quotePayload(data, id, "approved"), "Quote approved")} onConvert={(id) => mutate("convertQuote", { id }, "Quote converted into an invoice")} onPrint={(id) => { const q = data.quotes.find((entry) => entry.id === id); if (q) void outputDocument(q, "print"); }} onDownload={(id, format) => { const q = data.quotes.find((entry) => entry.id === id); if (q) void outputDocument(q, format === "png" ? "png" : "download"); }} /> : null}
-          {view === "invoices" ? <InvoicesView onView={(number) => goTo("invoices", number)} onCopyLink={(invoice) => copyLinkFromRow("invoices", invoice)} focus={focus} onClearFocus={() => setFocus(null)} savedColumns={data.member.invoiceColumns} onSaveColumns={columns => mutate("saveInvoiceColumns", { columns }, "Invoice columns saved")} archived={data.archivedYears} admin={data.member.role === "admin"} busy={busy}
+          {view === "invoices" ? <InvoicesView onView={(number) => goTo("invoices", number)} onCopyLink={(invoice) => copyLinkFromRow("invoices", invoice)} focus={focus} onClearFocus={() => setFocus(null)} savedColumns={data.member.invoiceColumns} archived={data.archivedYears} admin={data.member.role === "admin"} busy={busy}
             onArchive={(year, close) => mutate(close ? "archiveYear" : "reopenYear", { year }, close ? "Invoice year archived" : "Invoice year reopened")}
             onStage={(invoice, stage) => mutate("updateOrderProgress", { id: invoice.id, previous: invoice.orderProgress, stage }, "Order progress updated")} onMarkSent={(id) => mutate("markInvoiceSent", { id }, "Invoice marked as sent")} onDuplicate={(copyId) => setModal({ kind: "invoice", copyId })} onHistory={openHistory} invoices={data.invoices} customers={customerById} onAdd={() => setModal({ kind: "invoice" })} onEdit={(id) => setModal({ kind: "invoice", id })} onDelete={(id) => mutate("deleteInvoice", { id }, "Draft invoice deleted")} onVoid={(id) => mutate("voidInvoice", { id }, "Invoice voided")} onPayment={(id) => setModal({ kind: "payment", invoiceId: id })} onPrint={(id) => { const invoice = data.invoices.find((entry) => entry.id === id); if (invoice) void outputDocument(invoice, "print"); }} onDownload={(id, format) => { const invoice = data.invoices.find((entry) => entry.id === id); if (invoice) void outputDocument(invoice, format === "png" ? "png" : "download"); }} /> : null}
           {view === "rewards" && <RewardsView error={error} data={data} busy={busy} onRedeem={(payload) => mutate("redeemRewards", payload, "Rewards applied to invoice")} />}
           {view === "expenses" ? <ExpensesView team={data.member.role === "admin" ? data.users : undefined} expenses={data.expenses} categories={categoryById} onAdd={() => setModal({ kind: "expense" })} onEdit={(id) => setModal({ kind: "expense", id })} onDelete={(id) => mutate("deleteExpense", { id }, "Expense deleted")} /> : null}
           {view === "payments" && <PaymentsView data={data} />}
-          {view === "inventory" && <InventoryView admin={data.member.role === "admin"} />}
+          {view === "production" && <ProductionBoard invoices={data.invoices} customers={data.customers} admin={isAdminMember} memberId={data.member.id} openCardId={route.ref} onCardOpened={() => goTo("production")} onOpenInvoice={setPeekInvoice} onChanged={reloadSnapshot} />}
+          {view === "calendar" && <CalendarView invoices={data.invoices} customers={data.customers} onOpenInvoice={(number) => goTo("invoices", number)} onOpenJobOrder={(ref) => goTo("jobOrders", ref)} />}
+          {view === "inventory" && <InventoryView admin={data.member.role === "admin"} company={data.organization} printedBy={data.member.name} />}
           {view === "jobOrders" && <JobOrdersView openRef={route.ref} onOpenRef={(ref) => goTo("jobOrders", ref)} admin={data.member.role === "admin"} customers={data.customers} organization={data.organization}
             customerError={error} renderCustomerForm={(onSave, saving) => <CustomerForm busy={saving} onSave={onSave} />}
             createCustomer={(payload) => new Promise<string | null>((resolve) => { void createEntry("customer", payload, (_snapshot, id) => resolve(id)).then((saved) => { if (!saved) resolve(null); }); })} />}
@@ -414,7 +439,7 @@ export default function InvoiceApp({ initialData, initialPath }: { initialData: 
         </div>
       </main>
 
-      {viewedInvoice && <EntryPopup wide title={`${viewedInvoice.number} · ${customerName(data.customers, viewedInvoice.customerId)}`} busy={false} onClose={() => goTo("invoices")}>
+      {viewedInvoice && <EntryPopup wide title={`${viewedInvoice.number} · ${customerName(data.customers, viewedInvoice.customerId)}`} busy={false} onClose={() => peeked ? setPeekInvoice(null) : goTo("invoices")}>
         <DocumentView kind="invoice" doc={viewedInvoice} customerName={customerName(data.customers, viewedInvoice.customerId)} lines={invoiceItemsByInvoice.get(viewedInvoice.id) || []} itemName={catalogName}
           actions={<>
             <button className={primaryButton} onClick={() => void outputDocument(viewedInvoice, "print")}>Print invoice</button>
@@ -423,7 +448,7 @@ export default function InvoiceApp({ initialData, initialPath }: { initialData: 
             {viewedInvoice.status !== "void" && <button disabled={busy} className={secondaryButton} onClick={() => void copyCustomerLink("invoices", viewedInvoice)}>Copy customer link</button>}
             {!["paid", "void"].includes(viewedInvoice.status) && <button className={secondaryButton} onClick={() => setModal({ kind: "payment", invoiceId: viewedInvoice.id })}>Add payment</button>}
             <button className={secondaryButton} onClick={() => void openHistory(viewedInvoice.id)}>Payment history</button>
-            {viewedInvoice.status !== "void" && <button className={secondaryButton} onClick={() => { goTo("invoices"); setModal({ kind: "invoice", id: viewedInvoice.id }); }}>Edit invoice</button>}
+            {viewedInvoice.status !== "void" && <button className={secondaryButton} onClick={() => { setPeekInvoice(null); goTo("invoices"); setModal({ kind: "invoice", id: viewedInvoice.id }); }}>Edit invoice</button>}
           </>}>
           {error && !modal && <p role="alert" className="text-sm text-red-700">{error}</p>}
           {shared?.id === viewedInvoice.id && <SharedLinkBox link={shared.link} copied={shared.copied} what="invoice" />}
@@ -746,25 +771,36 @@ function orderStageColor(stage: string) {
 
 const invoiceCollator = new Intl.Collator("en-PH", { sensitivity: "base", numeric: true });
 
-function InvoicesView({ onView, onCopyLink, focus, onClearFocus, savedColumns, onSaveColumns, archived, admin, busy, onArchive, onStage, onMarkSent, onDuplicate, onHistory, invoices, customers, onAdd, onEdit, onDelete, onVoid, onPayment, onPrint, onDownload }: {
+const DEFAULT_INVOICE_SORT: { key: InvoiceColumn; ascending: boolean } = { key: "invoiceDate", ascending: false };
+function invoiceSort(value: unknown) {
+  const sort = value as { key?: unknown; ascending?: unknown } | null;
+  return sort && allInvoiceColumns.includes(sort.key as InvoiceColumn) && typeof sort.ascending === "boolean"
+    ? { key: sort.key as InvoiceColumn, ascending: sort.ascending } : undefined;
+}
+function knownColumns(value: unknown) {
+  const columns = Array.isArray(value) ? allInvoiceColumns.filter(key => value.includes(key)) : [];
+  return columns.length ? columns : undefined;
+}
+
+function InvoicesView({ onView, onCopyLink, focus, onClearFocus, savedColumns, archived, admin, busy, onArchive, onStage, onMarkSent, onDuplicate, onHistory, invoices, customers, onAdd, onEdit, onDelete, onVoid, onPayment, onPrint, onDownload }: {
   onView: (number: string) => void;
   onCopyLink: (invoice: Invoice) => Promise<boolean>;
   focus: { label: string; ids: string[] } | null; onClearFocus: () => void;
   savedColumns: InvoiceColumn[] | null;
-  onSaveColumns: (columns: InvoiceColumn[]) => Promise<boolean>;
   archived: number[]; admin: boolean; busy: boolean;
   onStage: (invoice: Invoice, stage: string) => void;
   onArchive: (year: number, close: boolean) => void;
   onMarkSent: (id: string) => void; onDuplicate: (id: string) => void; onHistory: (id: string) => void; invoices: Invoice[]; customers: Map<string, Customer>; onAdd: () => void; onEdit: (id: string) => void; onDelete: (id: string) => void; onVoid: (id: string) => void; onPayment: (id: string) => void; onPrint: (id: string) => void; onDownload: (id: string, format?: "pdf" | "png") => void }) {
-  // Ignore saved columns that no longer exist, so the rest of the choice is kept.
-  const known = savedColumns?.filter(key => allInvoiceColumns.includes(key));
+  // Columns and sorting are remembered in this browser only. Columns saved to the account earlier are the
+  // starting point until they are changed here. Columns that no longer exist are ignored.
+  const [localColumns, setLocalColumns] = useLocalSetting<InvoiceColumn[] | null>("teknolikha.invoices.columns", null, knownColumns);
+  const known = (localColumns ?? savedColumns)?.filter(key => allInvoiceColumns.includes(key));
   const selected = validInvoiceColumns(known) ? known : allInvoiceColumns;
   const visibleColumns = invoiceColumns.filter(([key]) => selected.includes(key));
   const [draftColumns, setDraftColumns] = useState<InvoiceColumn[] | null>(null);
-  const [saveFailed, setSaveFailed] = useState(false);
   // Opens on unpaid invoices; a list picked on the dashboard is shown in full.
   const [filter, setFilter] = useState(focus ? "all" : "unpaid");
-  const [requestedSort, setSort] = useState<{ key: InvoiceColumn; ascending: boolean }>({ key: "invoiceDate", ascending: false });
+  const [requestedSort, setSort] = useLocalSetting("teknolikha.invoices.sort", DEFAULT_INVOICE_SORT, invoiceSort);
   const sort = selected.includes(requestedSort.key) ? requestedSort : { key: visibleColumns[0][0], ascending: true };
   const [search, setSearch] = useState("");
   const [scope, setScope] = useState("active");
@@ -816,24 +852,24 @@ function InvoicesView({ onView, onCopyLink, focus, onClearFocus, savedColumns, o
       <option value="sent">Sent</option>
       <option value="overdue">Overdue</option>
     </select>
-    <ListActions label="More invoice list actions" options={[{ label: "Manage columns", run: () => { setSaveFailed(false); setDraftColumns([...selected]); } }]} />
+    <ListActions label="More invoice list actions" options={[{ label: "Manage columns", run: () => setDraftColumns([...selected]) }]} />
     </div>
-    {draftColumns && <EntryPopup title="Manage invoice columns" busy={busy} onClose={() => setDraftColumns(null)}>
-      <form onSubmit={async e => {
+    {draftColumns && <EntryPopup title="Manage invoice columns" busy={false} onClose={() => setDraftColumns(null)}>
+      <form onSubmit={e => {
         e.preventDefault();
-        if (busy || !draftColumns.length) return;
-        if (await onSaveColumns(draftColumns)) setDraftColumns(null);
-        else setSaveFailed(true);
+        if (!draftColumns.length) return;
+        // Kept in this browser only; keep the list's column order.
+        setLocalColumns(allInvoiceColumns.filter(key => draftColumns.includes(key)));
+        setDraftColumns(null);
       }}>
-        <fieldset disabled={busy}><legend className="mb-3 text-sm text-slate-600">Choose the columns shown on your invoice list.</legend>
+        <fieldset><legend className="mb-3 text-sm text-slate-600">Choose the columns shown on your invoice list. Remembered on this device.</legend>
           <div className="grid gap-1 sm:grid-cols-2">{invoiceColumns.map(([key, label]) => <label key={key} className="flex min-h-10 items-center gap-2 text-sm">
             <input type="checkbox" checked={draftColumns.includes(key)} onChange={e => setDraftColumns(e.target.checked ? [...draftColumns, key] : draftColumns.filter(c => c !== key))} />{label}
           </label>)}</div>
         </fieldset>
         {!draftColumns.length && <p className="mt-2 text-sm">Select at least one column.</p>}
-        {saveFailed && <p role="alert" className="mt-2 text-sm text-red-700">Could not save your columns. Try again.</p>}
-        <div className="mt-4 flex flex-wrap justify-end gap-2"><button type="button" disabled={busy} className={secondaryButton} onClick={() => setDraftColumns([...allInvoiceColumns])}>Show all</button>
-          <button disabled={busy || !draftColumns.length} className={primaryButton}>Save columns</button></div>
+        <div className="mt-4 flex flex-wrap justify-end gap-2"><button type="button" className={secondaryButton} onClick={() => setDraftColumns([...allInvoiceColumns])}>Show all</button>
+          <button disabled={!draftColumns.length} className={primaryButton}>Save columns</button></div>
       </form>
     </EntryPopup>}
     {!invoices.length ? (
@@ -948,10 +984,11 @@ function SettingsView({ onSaveTemplate, passwordError, data, busy, onChangePassw
   const [organization, setOrganization] = useState({ ...data.organization });
   const [category, setCategory] = useState("");
   const [tab, setTab] = useState("Business");
-  const tabs = ["Business", ...(isAdmin ? ["Team", "PDF templates"] : []), "Categories", "My account"];
+  const tabs = ["Business", ...(isAdmin ? ["Team", "PDF templates"] : []), "Categories", "Appearance", "My account"];
   const show = (name: string) => tab === name ? "" : "hidden";
   return <div className="space-y-4"><div className="flex flex-wrap gap-1">{tabs.map(name => <button key={name} type="button" aria-pressed={tab === name} onClick={() => setTab(name)} className={tab === name ? primaryButton : secondaryButton}>{name}</button>)}</div>
   <div className="max-w-4xl"><section className={show("Business") + " rounded-2xl bg-white p-5 shadow-sm ring-1 ring-brand/12 sm:p-6"}><div className="mb-6"><h2 className="font-bold text-slate-900">Organization profile</h2><p className="mt-1 text-sm text-slate-500">These details appear on every printable quote and invoice.</p></div><form onSubmit={(event) => { event.preventDefault(); if (isAdmin) onSaveOrganization(organization); }}><fieldset disabled={!isAdmin} className="space-y-4"><div className="flex items-center gap-3 rounded-xl bg-slate-50 p-3"><div className="flex h-12 w-12 items-center justify-center rounded-xl bg-white ring-1 ring-slate-200"><img src={organization.logoUrl || "/teknolikha-logo.svg"} alt="Organization logo" className="h-8 w-8 object-contain" /></div><span className="text-sm font-semibold text-slate-700">{data.organization.name}</span></div><div className="grid gap-4 sm:grid-cols-2"><Field label="Organization name"><input required className={inputClass} value={organization.name} onChange={(event) => setOrganization({ ...organization, name: event.target.value })} /></Field><Field label="BIR TIN" optional><input className={inputClass} value={organization.tin} onChange={(event) => setOrganization({ ...organization, tin: event.target.value })} /></Field></div><Field label="Business address" optional><textarea className={inputClass} rows={2} value={organization.address} onChange={(event) => setOrganization({ ...organization, address: event.target.value })} /></Field><div className="grid gap-4 sm:grid-cols-2"><Field label="Email" optional><input type="email" className={inputClass} value={organization.email} onChange={(event) => setOrganization({ ...organization, email: event.target.value })} /></Field><Field label="Phone" optional><input className={inputClass} value={organization.phone} onChange={(event) => setOrganization({ ...organization, phone: event.target.value })} /></Field></div><div className="grid gap-4 sm:grid-cols-2"><Field label="Invoice prefix"><input className={inputClass} value={organization.invoicePrefix} onChange={(event) => setOrganization({ ...organization, invoicePrefix: event.target.value })} /></Field><Field label="Quote prefix"><input className={inputClass} value={organization.quotePrefix} onChange={(event) => setOrganization({ ...organization, quotePrefix: event.target.value })} /></Field></div><Field label="Payment instructions" optional><textarea className={inputClass} rows={3} value={organization.paymentInstructions} onChange={(event) => setOrganization({ ...organization, paymentInstructions: event.target.value })} placeholder="Bank transfer or payment details" /></Field><GcashSettings value={organization} onChange={(patch) => setOrganization({ ...organization, ...patch })} />{isAdmin && <button disabled={busy} className={primaryButton}>Save organization profile</button>}</fieldset></form></section>
+    <div className={show("Appearance")}><AppearanceSettings /></div>
     <div className={show("My account")}><PasswordSettings error={passwordError} busy={busy} onSave={onChangePassword} /></div>{isAdmin && <section className={show("Team") + " rounded-2xl bg-white p-5 shadow-sm ring-1 ring-brand/12 sm:p-6"}><div className="flex items-start justify-between gap-4"><div><h2 className="font-bold text-slate-900">Team access</h2><p className="mt-1 text-sm text-slate-500">Invite staff by email. Their account activates when they sign in.</p></div><button onClick={onUser} className={primaryButton}><UserPlus size={16} /> Add user</button></div><div className="mt-5 divide-y divide-slate-100">{data.users.map((user) => <div key={user.id} className="flex items-center gap-3 py-3"><div className="flex h-9 w-9 items-center justify-center rounded-full bg-brand-tint text-sm font-bold text-brand-strong">{user.name.slice(0, 1).toUpperCase()}</div><div className="min-w-0 flex-1"><p className="truncate text-sm font-bold text-slate-800">{user.name}</p><p className="truncate text-xs text-slate-400">{user.email}</p></div><span className={`hidden rounded-full px-2 py-1 text-[10px] font-bold capitalize sm:block ${user.status === "active" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>{user.status}</span><button onClick={() => onUpdateUser(user.id)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-brand-strong" aria-label={`Edit ${user.name}`}><Pencil size={16} /></button></div>)}</div></section>}
       <section className={show("Categories") + " rounded-2xl bg-white p-5 shadow-sm ring-1 ring-brand/12 sm:p-6"}><h2 className="font-bold text-slate-900">Expense categories</h2><p className="mt-1 text-sm text-slate-500">Create the labels you use to organize business costs.</p><form onSubmit={(event) => { event.preventDefault(); if (category.trim()) { onSaveCategory({ name: category }); setCategory(""); } }} className="mt-4 flex gap-2"><input className={inputClass.replace("mt-1.5 ", "mt-0 ")} value={category} onChange={(event) => setCategory(event.target.value)} aria-label="New expense category" placeholder="e.g. Internet" /><button disabled={busy} aria-label="Add expense category" className={primaryButton}><Plus size={17} /></button></form><div className="mt-4 flex flex-wrap gap-2">{data.expenseCategories.map((entry) => <span key={entry.id} className="inline-flex items-center gap-1 rounded-full bg-slate-100 py-1 pl-2.5 pr-1 text-xs font-semibold text-slate-600">{entry.name}{isAdmin && <button onClick={() => { if (window.confirm(`Delete ${entry.name}?`)) onDeleteCategory(entry.id); }} className="rounded-full p-1 text-slate-400 hover:bg-white hover:text-rose-600" aria-label={`Delete ${entry.name}`}><X size={12} /></button>}</span>)}</div></section>{isAdmin && <div className={show("PDF templates")}><PdfTemplateSettings organization={data.organization} busy={busy} admin={isAdmin} onSave={onSaveTemplate} /></div>}</div></div>;
 }

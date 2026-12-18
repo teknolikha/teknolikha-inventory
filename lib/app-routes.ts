@@ -6,6 +6,8 @@ export const VIEW_PATHS = {
   quotes: "quotes",
   invoices: "invoices",
   jobOrders: "joborders",
+  calendar: "calendar",
+  production: "production",
   payments: "payments",
   inventory: "inventory",
   rewards: "rewards",
@@ -22,7 +24,8 @@ export type AppRoute = { view: AppView; ref: string | null };
 const ADMIN_ONLY: AppView[] = ["logs", "reports"];
 const viewBySegment = new Map<string, AppView>(Object.entries(VIEW_PATHS).map(([view, segment]) => [segment, view as AppView]));
 const DOCUMENT_NUMBER = /^[a-z0-9][a-z0-9-]{0,39}$/;
-const REF_PATTERN: Partial<Record<AppView, RegExp>> = { jobOrders: /^jo-\d{1,9}$/, invoices: DOCUMENT_NUMBER, quotes: DOCUMENT_NUMBER };
+// Production cards open by their id, e.g. from a notification.
+const REF_PATTERN: Partial<Record<AppView, RegExp>> = { jobOrders: /^jo-\d{1,9}$/, invoices: DOCUMENT_NUMBER, quotes: DOCUMENT_NUMBER, production: /^[0-9a-f-]{36}$/ };
 
 // Returns null for an address the app does not know.
 export function routeFromSegments(segments: string[]): AppRoute | null {

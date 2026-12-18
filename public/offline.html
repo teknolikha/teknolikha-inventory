@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Offline · Teknolikha</title>
+<style>
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; font-family: "Segoe UI", system-ui, sans-serif; background: #f8f7ff; color: #25314b; padding: 24px; box-sizing: border-box; }
+  @media (prefers-color-scheme: dark) { body { background: #0b1020; color: #e6e9f2; } p { color: #a8b0c3 !important; } }
+  main { text-align: center; max-width: 320px; }
+  img { width: 72px; height: 72px; border-radius: 18px; }
+  h1 { font-size: 20px; margin: 18px 0 6px; }
+  p { margin: 0 0 20px; color: #55627a; font-size: 14px; line-height: 1.5; }
+  button { border: 0; border-radius: 12px; padding: 11px 22px; font: 600 14px inherit; color: #fff; background: linear-gradient(135deg, #7c4dff, #ff679f); cursor: pointer; }
+</style></head>
+<body><main>
+  <img src="/icons/icon-192.png" alt="">
+  <h1>You're offline</h1>
+  <p>Teknolikha Business Center needs the internet. Check your Wi-Fi or mobile data, then try again.</p>
+  <button onclick="location.reload()">Try again</button>
+</main>
+<script>addEventListener("online", () => location.reload());</script>
+</body></html>

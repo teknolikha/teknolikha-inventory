@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import { Printer } from "lucide-react";
+import { printInventory, type PrintCompany } from "./inventory-print";
 import { EntryPopup } from "./entry-popup";
 import { ListTable, ListActions } from "./list-table";
 
@@ -21,7 +23,7 @@ async function callInventory(init: RequestInit): Promise<InventoryData> {
   return result;
 }
 
-export function InventoryView({ admin }: { admin: boolean }) {
+export function InventoryView({ admin, company, printedBy }: { admin: boolean; company: PrintCompany; printedBy: string }) {
   const [data, setData] = useState<InventoryData>();
   const [error, setError] = useState("");
   const [popup, setPopup] = useState<Popup>(null);
@@ -64,8 +66,11 @@ export function InventoryView({ admin }: { admin: boolean }) {
     <div className="flex flex-wrap items-end gap-3">
       <label className="min-w-0 flex-1 text-xs font-semibold">Search stock<input type="search" className={field} value={search} onChange={e => setSearch(e.target.value)} placeholder="Name or category" /></label>
       <label className="flex min-h-10 items-center gap-2 text-sm"><input type="checkbox" checked={lowOnly} onChange={e => setLowOnly(e.target.checked)} />Low stock only ({lowCount})</label>
+      <button type="button" disabled={!rows.length} onClick={() => { if (!printInventory(rows, company, lowOnly || term ? `Showing ${rows.length} of ${data.items.length} items${lowOnly ? " · low stock only" : ""}${term ? ` · search "${search.trim()}"` : ""}` : "All stock items", printedBy)) setError("Allow pop-ups for this site to print."); }}
+        className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"><Printer size={16} /> Print</button>
       {admin && <button className={primary} onClick={() => open({ kind: "edit" })}>New stock item</button>}
     </div>
+    {error && !popup && <p role="alert" className="text-sm text-red-700">{error}</p>}
     {rows.length ? <ListTable swipeable label="Inventory" rows={rows} columns={[
       { label: "Name", value: s => s.name },
       { label: "Category", value: s => s.category },

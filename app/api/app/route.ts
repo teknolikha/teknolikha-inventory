@@ -9,6 +9,7 @@ import { WALK_IN_ID, WALK_IN_NAME } from "../../../lib/walk-in";
 import { newShareToken } from "../../../lib/customer-link";
 import { getDb, withWriteTransaction } from "../../../db";
 import { syncInvoiceStock } from "../../../lib/invoice-stock";
+import { notifyAdmins } from "../../../lib/notifications";
 import {
   activityLogs,
   archivedYears,
@@ -931,6 +932,22 @@ export async function POST(request: Request) {
       }
       if (event) await log(event, reference, amount);
       if (event) await pruneOldLogs();
+      // Admins hear about new invoices, payments and voids made by someone else.
+      const headline = ({ "Create invoice": "New invoice", "Convert quote": "New invoice from a quote", "Add payment": "Payment received", "Void invoice": "Invoice voided" } as Record<string, string>)[event];
+      if (headline) {
+        const number = event === "Convert quote" ? reference.split(" → ").pop() ?? "" : reference.split(" · ")[0];
+        const [invoice] = await getDb().select({ number: invoices.number, total: invoices.total, paidAmount: invoices.paidAmount, customer: customers.name })
+          .from(invoices).leftJoin(customers, eq(customers.id, invoices.customerId))
+          .where(and(eq(invoices.organizationId, ORGANIZATION_ID), eq(invoices.number, number)));
+        if (invoice) {
+          const peso = (cents: number) => (cents / 100).toLocaleString("en-PH", { style: "currency", currency: "PHP" });
+          const details = event === "Add payment" ? `${peso(amount ?? 0)} paid · ${peso(Math.max(0, invoice.total - invoice.paidAmount))} left`
+            : event === "Void invoice" ? peso(invoice.total)
+            : peso(invoice.total) + (invoice.paidAmount ? ` · ${peso(invoice.paidAmount)} down payment` : "");
+          await notifyAdmins(member, { kind: event === "Add payment" ? "payment" : "invoice", title: `${headline}: ${invoice.number}`,
+            body: [invoice.customer, details].filter(Boolean).join(" · "), view: "invoices", ref: invoice.number });
+        }
+      }
     });
     return Response.json({ snapshot: await getSnapshot(identity), savedId });
   } catch (error) {

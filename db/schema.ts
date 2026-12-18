@@ -337,3 +337,53 @@ export const jobOrders = pgTable("job_orders", {
   uniqueIndex("job_orders_org_number").on(table.organizationId, table.number),
   uniqueIndex("job_orders_share_token_unique").on(table.shareToken),
 ]);
+
+// Production Board cards: one per order, titled by the customer, optionally linked to an invoice and a job order.
+// When linked, the card's column follows the invoice's order progress (Done = Picked up).
+export const productionCards = pgTable("production_cards", {
+  id: text("id").primaryKey(),
+  organizationId: text("organization_id").notNull(),
+  customerId: text("customer_id").notNull(),
+  invoiceId: text("invoice_id"),
+  jobOrderId: text("job_order_id"),
+  // Who works on it. assignedBy/assignedAt mark each new assignment, for notifications later.
+  assignedTo: text("assigned_to"),
+  assignedBy: text("assigned_by"),
+  assignedAt: timestamp("assigned_at", { withTimezone: true, mode: "string" }),
+  details: text("details").notNull().default(""),
+  stage: text("stage").notNull().default("Queued"),
+  createdBy: text("created_by").notNull(),
+  createdAt,
+  updatedAt,
+}, table => [
+  index("production_cards_org_idx").on(table.organizationId, table.createdAt),
+  uniqueIndex("production_cards_invoice_unique").on(table.invoiceId),
+  uniqueIndex("production_cards_job_order_unique").on(table.jobOrderId),
+  index("production_cards_assignee_idx").on(table.assignedTo, table.assignedAt),
+]);
+
+// Pictures added to production card descriptions, served by /api/production/images/<id>.
+export const productionImages = pgTable("production_images", {
+  id: text("id").primaryKey(),
+  organizationId: text("organization_id").notNull(),
+  mimeType: text("mime_type").notNull(),
+  // Base64 bytes, resized in the browser before upload (about 1600px at most).
+  data: text("data").notNull(),
+  createdBy: text("created_by").notNull(),
+  createdAt,
+});
+
+// In-app notifications (the bell). view + ref say what opens when one is clicked.
+export const notifications = pgTable("notifications", {
+  id: text("id").primaryKey(),
+  organizationId: text("organization_id").notNull(),
+  recipientId: text("recipient_id").notNull(),
+  kind: text("kind").notNull(),
+  title: text("title").notNull(),
+  body: text("body").notNull().default(""),
+  view: text("view").notNull(),
+  ref: text("ref"),
+  actorName: text("actor_name").notNull(),
+  readAt: timestamp("read_at", { withTimezone: true, mode: "string" }),
+  createdAt,
+}, table => [index("notifications_recipient_idx").on(table.recipientId, table.createdAt)]);

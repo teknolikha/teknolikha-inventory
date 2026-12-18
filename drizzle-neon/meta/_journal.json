@@ -35,6 +35,13 @@
     { "idx": 18, "version": "7", "when": 1796601615000, "tag": "0018_item_type", "breakpoints": true },
     { "idx": 19, "version": "7", "when": 1796601616000, "tag": "0019_item_stock", "breakpoints": true },
     { "idx": 20, "version": "7", "when": 1796601617000, "tag": "0020_item_name_unique", "breakpoints": true },
-    { "idx": 21, "version": "7", "when": 1796601618000, "tag": "0021_invoice_stock_deducted", "breakpoints": true }
+    { "idx": 21, "version": "7", "when": 1796601618000, "tag": "0021_invoice_stock_deducted", "breakpoints": true },
+    { "idx": 22, "version": "7", "when": 1796601619000, "tag": "0022_calendar_events", "breakpoints": true },
+    { "idx": 23, "version": "7", "when": 1796601620000, "tag": "0023_remove_calendar_events", "breakpoints": true },
+    { "idx": 24, "version": "7", "when": 1796601621000, "tag": "0024_production_cards", "breakpoints": true },
+    { "idx": 25, "version": "7", "when": 1796601622000, "tag": "0025_production_card_job_order", "breakpoints": true },
+    { "idx": 26, "version": "7", "when": 1796601623000, "tag": "0026_production_card_assignee", "breakpoints": true },
+    { "idx": 27, "version": "7", "when": 1796601624000, "tag": "0027_production_images", "breakpoints": true },
+    { "idx": 28, "version": "7", "when": 1796601625000, "tag": "0028_notifications", "breakpoints": true }
   ]
 }
