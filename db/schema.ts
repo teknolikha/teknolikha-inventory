@@ -322,6 +322,8 @@ export const jobOrders = pgTable("job_orders", {
   // Running number shown as JO-001, handed out by the database so it never repeats.
   number: integer("number").notNull().default(sql`nextval('job_orders_number_seq')`),
   customerId: text("customer_id").notNull(),
+  // The invoice it was made with ("Also create" on an invoice); empty for job orders made on their own.
+  invoiceId: text("invoice_id"),
   subject: text("subject").notNull().default(""),
   pickupDate: text("pickup_date").notNull().default(""),
   notes: text("notes").notNull().default(""),
@@ -336,6 +338,7 @@ export const jobOrders = pgTable("job_orders", {
 }, table => [
   uniqueIndex("job_orders_org_number").on(table.organizationId, table.number),
   uniqueIndex("job_orders_share_token_unique").on(table.shareToken),
+  uniqueIndex("job_orders_invoice_unique").on(table.invoiceId),
 ]);
 
 // Production Board cards: one per order, titled by the customer, optionally linked to an invoice and a job order.

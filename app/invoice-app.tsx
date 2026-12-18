@@ -50,6 +50,7 @@ import { PdfTemplateSettings } from "./pdf-template-settings";
 import { PaymentsView } from "./payments-view";
 import { InventoryView } from "./inventory-view";
 import { JobOrdersView } from "./job-orders-view";
+import { parseOrderList } from "../lib/job-orders";
 import { GcashSettings } from "./gcash-settings";
 import { DocumentView, quoteStatusColor, SharedLinkBox } from "./document-view";
 import { copyText, customerLink, warmPreview } from "../lib/customer-link";
@@ -484,7 +485,8 @@ export default function InvoiceApp({ initialData, initialPath }: { initialData: 
             document={template ? { ...template, id: "", number: "", status: "draft", paidAmount: 0, rewardDiscount: 0, pickupDate: "", orderProgress: "Queued", quoteId: null, invoiceDate: today(), dueDate: dueInThirtyDays() }
               : data.invoices.find((entry) => entry.id === modal.id)}
             sourceLines={invoiceItemsByInvoice.get(modal.id || modal.copyId || "") || []} busy={busy}
-            onSave={(payload) => mutate("saveInvoice", payload, modal.id ? "Invoice updated" : "Invoice created")} />
+            onSave={(payload) => mutate("saveInvoice", payload, createdMessage(payload, modal.id ? "Invoice updated" : "Invoice created"))}
+            onOpenLinked={(next, ref) => { setModal(null); goTo(next, ref); }} />
         </Modal>
       )}
       {historyInvoice && modal?.kind === "history" && (
@@ -1057,7 +1059,87 @@ type CreateEntry = (
   select: (snapshot: AppSnapshot, id: string) => void
 ) => Promise<boolean>;
 
-function DocumentForm({ createEntry, error, kind, document, data, sourceLines, busy, onSave }: { createEntry: CreateEntry; error: string | null; kind: "quote" | "invoice"; document?: Quote | Invoice; data: AppSnapshot; sourceLines: { itemId: string | null; description: string; quantity: number; unit: string; unitPrice: number }[]; busy: boolean; onSave: (payload: Record<string, unknown>) => void }) {
+// Confirmation after saving an invoice, naming what was made with it.
+function createdMessage(payload: Record<string, unknown>, base: string) {
+  const also = (payload.alsoCreate ?? {}) as { card?: unknown; jobOrder?: unknown };
+  const extras = [also.jobOrder && "job order", also.card && "Production Board card"].filter(Boolean);
+  return extras.length ? base + " with a new " + extras.join(" and a ") : base;
+}
+
+type TeamMember = { id: string; name: string; role: string; status: string };
+
+// What an edited invoice already has: its Production Board card and/or its job order.
+type Existing = { card: string; cardId: string; jobOrder: string };
+const joLabel = (number: number) => "JO-" + String(number).padStart(3, "0");
+const columnLabel = (stage: string) => stage === "Picked up" ? "Done" : stage === "In production" ? "Production" : stage;
+
+// New and edited invoices: also make a Production Board card and/or a job order, saved together with the invoice.
+// Only what the invoice does not have yet is offered.
+function AlsoCreate({ value, onChange, memberId, invoiceId, onOpenLinked }: { value: AlsoCreateDraft; onChange: (next: AlsoCreateDraft) => void; memberId: string; invoiceId?: string; onOpenLinked?: (view: "production" | "jobOrders", ref: string) => void }) {
+  const [people, setPeople] = useState<TeamMember[]>([]);
+  const [existing, setExisting] = useState<Existing | null>(invoiceId ? null : { card: "", cardId: "", jobOrder: "" });
+  const needPeople = value.card && !people.length;
+  useEffect(() => {
+    if (existing && !needPeople) return;
+    let live = true;
+    fetch("/api/production", { cache: "no-store" }).then(res => res.ok ? res.json() : null).then(result => {
+      if (!live) return;
+      if (result?.people) setPeople(result.people);
+      if (!invoiceId) return;
+      const cards = (result?.cards ?? []) as { id: string; invoiceId: string | null; jobOrderId: string | null; stage: string }[];
+      const orders = (result?.jobOrders ?? []) as { id: string; number: number; invoiceId: string | null }[];
+      const card = cards.find(entry => entry.invoiceId === invoiceId);
+      const order = orders.find(entry => entry.invoiceId === invoiceId) ?? (card?.jobOrderId ? orders.find(entry => entry.id === card.jobOrderId) : undefined);
+      setExisting({ card: card ? columnLabel(card.stage) : "", cardId: card?.id ?? "", jobOrder: order ? joLabel(order.number) : "" });
+    }).catch(() => { if (live) setExisting({ card: "", cardId: "", jobOrder: "" }); });
+    return () => { live = false; };
+  }, [existing, needPeople, invoiceId]);
+  if (!existing) return null;
+
+  const parsed = parseOrderList(value.paste);
+  const active = people.filter(person => person.status === "active").sort((a, b) => a.name.localeCompare(b.name));
+  const group = (role: string) => active.filter(person => person.role === role).map(person => <option key={person.id} value={person.id}>{person.name}{person.id === memberId ? " (you)" : ""}</option>);
+  const box = (on: boolean) => `rounded-xl border p-3.5 transition ${on ? "border-brand/40 bg-brand-tint/40" : "border-slate-200"}`;
+  // A linked card or job order, with a link that closes this form and opens it.
+  const note = (icon: ReactNode, text: string, open?: { label: string; go: () => void }) => <p className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl bg-slate-50 px-3.5 py-3 text-sm text-slate-600">{icon}<span className="min-w-0 flex-1">{text}</span>
+    {open && onOpenLinked && <button type="button" onClick={open.go} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-brand-strong ring-1 ring-brand/25 transition hover:bg-brand-tint">{open.label} <ArrowRight size={13} /></button>}</p>;
+  const cardIcon = <SquareKanban size={15} className="shrink-0 text-brand" />;
+  const orderIcon = <ClipboardList size={15} className="shrink-0 text-emerald-600" />;
+  return <section className="space-y-2.5">
+    <p className={labelClass}>{existing.card && existing.jobOrder ? "Linked to this invoice" : "Also create"}</p>
+    {existing.card ? note(cardIcon, `On the Production Board (${existing.card}).`, existing.cardId ? { label: "Open card", go: () => onOpenLinked?.("production", existing.cardId) } : undefined) : <div className={box(value.card)}>
+      <label className="flex cursor-pointer items-start gap-3">
+        <input type="checkbox" className="mt-0.5 h-4 w-4 accent-brand" checked={value.card} onChange={e => onChange({ ...value, card: e.target.checked })} />
+        <span><span className="flex items-center gap-1.5 text-sm font-semibold text-slate-800">{cardIcon} Production Board card</span>
+          <span className="block text-xs text-slate-500">Starts in Queued and moves with this invoice&apos;s order progress.{existing.jobOrder ? ` Shows job order ${existing.jobOrder}.` : ""}</span></span>
+      </label>
+      {value.card && <label className="mt-3 block pl-7 text-xs font-semibold text-slate-600">Assign to <span className="font-normal text-slate-400">optional</span>
+        <select className={inputClass} value={value.assignedTo} onChange={e => onChange({ ...value, assignedTo: e.target.value })}>
+          <option value="">Not assigned</option>
+          {active.length > 0 && <optgroup label="Admins">{group("admin")}</optgroup>}
+          {active.length > 0 && <optgroup label="Staff">{group("staff")}</optgroup>}
+        </select></label>}
+    </div>}
+    {existing.jobOrder ? note(orderIcon, `Job order ${existing.jobOrder} was made for this invoice.`, { label: "Open job order", go: () => onOpenLinked?.("jobOrders", existing.jobOrder.toLowerCase()) }) : <div className={box(value.jobOrder)}>
+      <label className="flex cursor-pointer items-start gap-3">
+        <input type="checkbox" className="mt-0.5 h-4 w-4 accent-brand" checked={value.jobOrder} onChange={e => onChange({ ...value, jobOrder: e.target.checked })} />
+        <span><span className="flex items-center gap-1.5 text-sm font-semibold text-slate-800">{orderIcon} Job order</span>
+          <span className="block text-xs text-slate-500">Uses this invoice&apos;s customer, subject and pickup date. Status starts at For approval.{existing.card ? " It is added to the invoice's card." : ""}</span></span>
+      </label>
+      {value.jobOrder && <label className="mt-3 block pl-7 text-xs font-semibold text-slate-600">Order list
+        <span className="block font-normal text-slate-500">Paste rows from Excel or Google Sheets, or type one row per line with commas between cells. Header row first (for example Name, Number, Size).</span>
+        <textarea required rows={5} className={inputClass + " font-mono text-xs"} value={value.paste} onChange={e => onChange({ ...value, paste: e.target.value })}
+          placeholder={"Name, Number, Size\nJUAN, 10, M\nMARIA, 7, S"} />
+        {parsed.rows.length > 0 && <span className="mt-1 block font-normal text-emerald-700">{parsed.rows.length} {parsed.rows.length === 1 ? "row" : "rows"} · columns: {parsed.columns.join(", ")}</span>}
+        {parsed.columns.length === 1 && parsed.rows.length > 0 && <span className="mt-1 block font-normal text-amber-700">Only one column was found. Put a comma between cells (Name, Number, Size), or paste straight from the spreadsheet.</span>}
+      </label>}
+    </div>}
+  </section>;
+}
+
+type AlsoCreateDraft = { card: boolean; assignedTo: string; jobOrder: boolean; paste: string };
+
+function DocumentForm({ createEntry, error, kind, document, data, sourceLines, busy, onSave, onOpenLinked }: { createEntry: CreateEntry; error: string | null; kind: "quote" | "invoice"; document?: Quote | Invoice; data: AppSnapshot; sourceLines: { itemId: string | null; description: string; quantity: number; unit: string; unitPrice: number }[]; busy: boolean; onSave: (payload: Record<string, unknown>) => void; onOpenLinked?: (view: "production" | "jobOrders", ref: string) => void }) {
   const isQuote = kind === "quote";
   const quote = document as Quote | undefined;
   const invoice = document as Invoice | undefined;
@@ -1065,6 +1147,8 @@ function DocumentForm({ createEntry, error, kind, document, data, sourceLines, b
   const creatingInvoice = !isQuote && !document?.id;
   const [creationId] = useState(() => creatingInvoice ? crypto.randomUUID() : "");
   const [deposit, setDeposit] = useState({ amount: "", method: "Cash", reference: "", paymentDate: "" });
+  const [also, setAlso] = useState<AlsoCreateDraft>({ card: false, assignedTo: "", jobOrder: false, paste: "" });
+  const alsoCreate = () => ({ card: also.card ? { assignedTo: also.assignedTo } : null, jobOrder: also.jobOrder ? parseOrderList(also.paste) : null });
   const initialDiscountValue = (document?.discountValue ?? 0) / 100;
   const [form, setForm] = useState({
     id: document?.id || "",
@@ -1122,7 +1206,7 @@ function DocumentForm({ createEntry, error, kind, document, data, sourceLines, b
     });
   }
 
-  return <><form onSubmit={(event) => { event.preventDefault(); onSave({ ...form, lines, ...(creatingInvoice ? { creationId, downPayment: deposit } : {}) }); }} className="space-y-5">
+  return <><form onSubmit={(event) => { event.preventDefault(); onSave({ ...form, lines, ...(creatingInvoice ? { creationId, downPayment: deposit } : {}), ...(!isQuote ? { alsoCreate: alsoCreate() } : {}) }); }} className="space-y-5">
     {isQuote ? <>
     <div className="grid gap-4 sm:grid-cols-2"><Field label="Customer"><select required className={inputClass} value={form.customerId} onChange={(event) => event.target.value === "__new" ? openEntry("customer") : setForm({ ...form, customerId: event.target.value })}><option value="" disabled>Select customer</option><option value="__new">+ New customer</option>{!isQuote && <option value={WALK_IN_ID}>{WALK_IN_NAME}</option>}{data.customers.filter((entry) => entry.id !== WALK_IN_ID && (entry.isActive || entry.id === form.customerId)).sort(byName).map((customer) => <option key={customer.id} value={customer.id}>{customer.name}</option>)}</select></Field><Field label={isQuote ? "Quote date" : "Invoice date"}><input required type="date" className={inputClass} value={isQuote ? form.quoteDate : form.invoiceDate} onChange={(event) => setForm({ ...form, [isQuote ? "quoteDate" : "invoiceDate"]: event.target.value })} /></Field></div>
     <Field label="Quote status"><select className={inputClass} value={form.status} onChange={(event) => setForm({ ...form, status: event.target.value })}><option value="draft">Draft</option><option value="sent">Sent</option><option value="approved">Approved</option><option value="declined">Declined</option></select></Field>
@@ -1145,6 +1229,7 @@ function DocumentForm({ createEntry, error, kind, document, data, sourceLines, b
         <Field label="Payment method"><select className={inputClass} value={deposit.method} onChange={(event) => setDeposit({ ...deposit, method: event.target.value })}>{paymentMethods.map((method) => <option key={method}>{method}</option>)}</select></Field>
         <Field label="Reference" optional><input className={inputClass} value={deposit.reference} onChange={(event) => setDeposit({ ...deposit, reference: event.target.value })} /></Field>
       </div>}
+    {!isQuote && <AlsoCreate value={also} onChange={setAlso} memberId={data.member.id} invoiceId={document?.id || undefined} onOpenLinked={onOpenLinked} />}
     {/* A hidden required field would block saving silently, so open the section when one is invalid. */}
     <details className="rounded-xl border border-slate-200 p-4" onInvalid={(event) => { event.currentTarget.open = true; }}>
       <summary className="cursor-pointer text-sm font-semibold">More options <span className="font-normal text-slate-500">dates, discount, subject, terms</span></summary>

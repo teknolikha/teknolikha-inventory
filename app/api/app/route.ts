@@ -9,7 +9,8 @@ import { WALK_IN_ID, WALK_IN_NAME } from "../../../lib/walk-in";
 import { newShareToken } from "../../../lib/customer-link";
 import { getDb, withWriteTransaction } from "../../../db";
 import { syncInvoiceStock } from "../../../lib/invoice-stock";
-import { notifyAdmins } from "../../../lib/notifications";
+import { notifyAdmins, notifyPeople } from "../../../lib/notifications";
+import { cleanJobOrderTable } from "../../../lib/job-orders";
 import {
   activityLogs,
   archivedYears,
@@ -19,7 +20,9 @@ import {
   invoiceItems,
   invoices,
   items,
+  jobOrders,
   organizations,
+  productionCards,
   payments,
   quoteItems,
   quotes,
@@ -460,6 +463,60 @@ async function saveInvoice(data: RecordInput, memberId: string) {
   return invoiceId;
 }
 
+// "Also create" on a new invoice: a job order from the pasted list and/or a Production Board card.
+// Also offered when editing: an invoice keeps at most one card, and a new job order joins its card when it has none.
+// Runs in the same transaction as the invoice, so a problem with either one saves nothing.
+async function createOrderExtras(data: RecordInput, invoice: typeof invoices.$inferSelect, member: AppMember) {
+  const db = getDb();
+  const extras = asRecord(data.alsoCreate);
+  const made: string[] = [];
+  if (!extras.card && !extras.jobOrder) return made;
+  const [existing] = await db.select({ id: productionCards.id, jobOrderId: productionCards.jobOrderId }).from(productionCards).where(eq(productionCards.invoiceId, invoice.id));
+  const [madeBefore] = await db.select({ id: jobOrders.id }).from(jobOrders).where(eq(jobOrders.invoiceId, invoice.id));
+  if (extras.card && existing) throw new AppAccessError("This invoice is already on the Production Board.");
+  if (extras.jobOrder && (existing?.jobOrderId || madeBefore)) throw new AppAccessError("This invoice already has a job order.");
+  // A new card joins the invoice's existing job order, unless another card already shows it.
+  const [taken] = madeBefore ? await db.select({ id: productionCards.id }).from(productionCards).where(eq(productionCards.jobOrderId, madeBefore.id)) : [];
+  let jobOrderId: string | null = madeBefore && !taken ? madeBefore.id : null;
+  if (extras.jobOrder) {
+    const list = asRecord(extras.jobOrder);
+    const table = cleanJobOrderTable(list.columns, list.rows);
+    if ("error" in table) throw new AppAccessError("Job order: " + table.error);
+    jobOrderId = newId();
+    const [order] = await db.insert(jobOrders).values({
+      id: jobOrderId, organizationId: ORGANIZATION_ID, customerId: invoice.customerId, invoiceId: invoice.id, createdBy: member.name,
+      subject: invoice.subject || invoice.number, pickupDate: invoice.pickupDate || "", status: "for_approval",
+      notes: "Created with invoice " + invoice.number, ...table,
+    }).returning();
+    made.push("JO-" + String(order.number).padStart(3, "0"));
+    if (existing) await db.update(productionCards).set({ jobOrderId, updatedAt: sql`now()` }).where(eq(productionCards.id, existing.id));
+  }
+  if (extras.card) {
+    const card = asRecord(extras.card);
+    const assignedTo = text(card.assignedTo) || null;
+    if (assignedTo) {
+      const [person] = await db.select({ id: users.id }).from(users).where(eq(users.id, assignedTo));
+      if (!person) throw new AppAccessError("Production card: that person no longer has an account.");
+    }
+    const id = newId();
+    const stage = orderStages.some(s => s === invoice.orderProgress) ? invoice.orderProgress : "Queued";
+    await db.insert(productionCards).values({
+      id, organizationId: ORGANIZATION_ID, customerId: invoice.customerId, invoiceId: invoice.id, jobOrderId,
+      assignedTo, assignedBy: assignedTo ? member.id : null, assignedAt: assignedTo ? sql`now()` : null,
+      details: text(card.details).slice(0, 20000), stage, createdBy: member.name,
+    });
+    made.push("production card");
+    if (assignedTo) {
+      const [customer] = await db.select({ name: customers.name }).from(customers).where(eq(customers.id, invoice.customerId));
+      await notifyPeople([assignedTo], member, {
+        kind: "assignment", title: member.name + " assigned you a card", view: "production", ref: id,
+        body: [customer?.name, invoice.number].filter(Boolean).join(" · "),
+      });
+    }
+  }
+  return made;
+}
+
 async function deleteInvoice(data: RecordInput) {
   const id = required(data.id, "Invoice");
   const db = getDb();
@@ -855,6 +912,10 @@ export async function POST(request: Request) {
           reference = row.number;
           amount = row.total;
           if (!editing && row.paidAmount) await log("Add payment", row.number + " · Down payment", row.paidAmount);
+          {
+            const made = await createOrderExtras(data, row, member);
+            if (made.length) await log("Create with invoice", row.number + " · " + made.join(", "), null);
+          }
           break;
         }
         case "deleteInvoice":

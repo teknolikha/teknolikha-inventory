@@ -3,12 +3,10 @@ import { auth } from "@/auth";
 import { getDb, withWriteTransaction } from "../../../db";
 import { customers, jobOrders } from "../../../db/schema";
 import { AppAccessError, ensureMember, requireAdmin } from "../../../lib/invoice-data";
-import { isJobOrderStatus } from "../../../lib/job-orders";
+import { cleanJobOrderTable, isJobOrderStatus } from "../../../lib/job-orders";
 import { newShareToken } from "../../../lib/customer-link";
 
 const ORGANIZATION_ID = "teknolikha";
-const MAX_COLUMNS = 20;
-const MAX_ROWS = 2000;
 
 async function currentMember() {
   const user = (await auth())?.user;
@@ -20,15 +18,9 @@ const own = (id: string) => and(eq(jobOrders.id, id), eq(jobOrders.organizationI
 const words = (value: unknown, max: number) => String(value ?? "").trim().slice(0, max);
 
 function table(columns: unknown, rows: unknown) {
-  if (!Array.isArray(columns) || !Array.isArray(rows)) throw new AppAccessError("Paste the order list.");
-  const header = columns.slice(0, MAX_COLUMNS).map(c => words(c, 60));
-  if (!header.length || header.every(c => !c)) throw new AppAccessError("The pasted list needs a header row, like Name, Designation, Size.");
-  if (rows.length > MAX_ROWS) throw new AppAccessError(`A job order can hold up to ${MAX_ROWS} rows.`);
-  const body = rows
-    .map(row => header.map((_, i) => words(Array.isArray(row) ? row[i] : "", 200)))
-    .filter(row => row.some(Boolean));
-  if (!body.length) throw new AppAccessError("The pasted list has no rows under the header.");
-  return { columns: header, rows: body };
+  const cleaned = cleanJobOrderTable(columns, rows);
+  if ("error" in cleaned) throw new AppAccessError(cleaned.error);
+  return cleaned;
 }
 
 async function list() {

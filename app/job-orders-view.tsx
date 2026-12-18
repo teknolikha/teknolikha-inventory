@@ -9,7 +9,7 @@ import type { AppSnapshot } from "../lib/invoice-data";
 import { copyText, customerLink, warmPreview } from "../lib/customer-link";
 import { SharedLinkBox } from "./document-view";
 import { OrderTable, SizeSummary } from "./job-order-table";
-import { JOB_ORDER_STATUSES, jobOrderNumberFromRef, jobOrderReference, jobOrderStatusLabel, sizeSummary, type JobOrderRecord, type JobOrderStatus } from "../lib/job-orders";
+import { JOB_ORDER_STATUSES, jobOrderNumberFromRef, jobOrderReference, jobOrderStatusLabel, sizeSummary, type JobOrderRecord, type JobOrderStatus, formatOrderList, parseOrderList } from "../lib/job-orders";
 
 type JobOrder = JobOrderRecord;
 type Popup = { kind: "edit"; order?: JobOrder } | null;
@@ -23,14 +23,7 @@ const statusStyle: Record<JobOrderStatus, string> = {
   done: "text-green-700",
 };
 
-// Reads a list copied from Excel or Google Sheets: the first line is the header,
-// cells are separated by tabs. Markdown code fences around the paste are ignored.
-export function parseTsv(text: string) {
-  const lines = text.split(/\r?\n/).filter(line => line.trim() && !/^\s*```/.test(line));
-  const cells = lines.map(line => line.split("\t").map(cell => cell.trim().replace(/^"(.*)"$/, "$1")));
-  const [columns = [], ...rows] = cells;
-  return { columns, rows: rows.map(row => columns.map((_, i) => row[i] ?? "")) };
-}
+// "Copy list" keeps tabs, so the list pastes into Excel or Google Sheets as columns.
 const toTsv = (order: Pick<JobOrder, "columns" | "rows">) => [order.columns, ...order.rows].map(row => row.join("\t")).join("\n");
 
 type JobOrderData = { orders: JobOrder[] };
@@ -69,7 +62,7 @@ export function JobOrdersView({ openRef, onOpenRef, admin, customers, organizati
   const [customerFailed, setCustomerFailed] = useState(false);
   const customerById = useMemo(() => new Map(customers.map(c => [c.id, c])), [customers]);
   const sortedCustomers = useMemo(() => customers.filter(c => c.isActive || c.id === customerId).sort((a, b) => a.name.localeCompare(b.name)), [customers, customerId]);
-  const parsed = useMemo(() => parseTsv(paste), [paste]);
+  const parsed = useMemo(() => parseOrderList(paste), [paste]);
   const openNumber = openRef ? jobOrderNumberFromRef(openRef) : null;
   const viewing = openNumber ? data?.orders.find(o => o.number === openNumber) : undefined;
   function view(order: JobOrder) {
@@ -106,7 +99,7 @@ export function JobOrdersView({ openRef, onOpenRef, admin, customers, organizati
     setError("");
     setCopied(false);
     if (next?.kind === "edit") {
-      setPaste(next.order ? toTsv(next.order) : "");
+      setPaste(next.order ? formatOrderList(next.order) : "");
       setCustomerId(next.order?.customerId ?? "");
     }
     setPopup(next);
@@ -243,12 +236,12 @@ export function JobOrdersView({ openRef, onOpenRef, admin, customers, organizati
         <label>Subject <span className="font-normal text-slate-500">(optional)</span><input name="subject" maxLength={200} className={field} defaultValue={popup.order?.subject} placeholder="PTA officers polo shirts" /></label>
         <label>Notes<textarea name="notes" rows={2} maxLength={2000} className={field} defaultValue={popup.order?.notes} placeholder="Fabric, colour, print details" /></label>
         <label>Order list
-          <span className="block text-xs font-normal text-slate-500">Copy the rows from Excel or Google Sheets, header row first (for example Name, Designation, Size), and paste here.</span>
-          <textarea required rows={6} className={field + " font-mono text-xs"} value={paste} onChange={e => setPaste(e.target.value)} placeholder={"Name\tDesignation\tSize\nDanilo\tPTA Adviser\tLarge"} />
+          <span className="block text-xs font-normal text-slate-500">Paste rows from Excel or Google Sheets, or type one row per line with commas between cells. Header row first (for example Name, Designation, Size).</span>
+          <textarea required rows={6} className={field + " font-mono text-xs"} value={paste} onChange={e => setPaste(e.target.value)} placeholder={"Name, Designation, Size\nDanilo, PTA Adviser, Large\nMaria, Secretary, Medium"} />
         </label>
         {parsed.columns.length > 0 && <div className="space-y-1">
           <p className="text-xs font-semibold text-slate-600">Preview · {parsed.rows.length} {parsed.rows.length === 1 ? "row" : "rows"}, {parsed.columns.length} {parsed.columns.length === 1 ? "column" : "columns"}</p>
-          {parsed.columns.length === 1 && parsed.rows.length > 0 && <p className="text-xs text-amber-700">Only one column was found. Paste straight from the spreadsheet so the columns stay separated by tabs.</p>}
+          {parsed.columns.length === 1 && parsed.rows.length > 0 && <p className="text-xs text-amber-700">Only one column was found. Put a comma between cells (Name, Number, Size), or paste straight from the spreadsheet.</p>}
           <OrderTable columns={parsed.columns} rows={parsed.rows} limit={8} />
           <SizeSummary columns={parsed.columns} rows={parsed.rows} />
         </div>}

@@ -48,7 +48,7 @@ async function list() {
     .where(and(eq(invoices.organizationId, ORGANIZATION_ID), inArray(invoices.id, ids))) : [];
   const progress = new Map(linked.map(row => [row.id, row.orderProgress]));
   // Job orders to pick from and to show on cards.
-  const orders = await db.select({ id: jobOrders.id, number: jobOrders.number, customerId: jobOrders.customerId, subject: jobOrders.subject,
+  const orders = await db.select({ id: jobOrders.id, number: jobOrders.number, customerId: jobOrders.customerId, invoiceId: jobOrders.invoiceId, subject: jobOrders.subject,
     pickupDate: jobOrders.pickupDate, notes: jobOrders.notes, status: jobOrders.status, columns: jobOrders.columns, rows: jobOrders.rows, createdBy: jobOrders.createdBy })
     .from(jobOrders).where(eq(jobOrders.organizationId, ORGANIZATION_ID)).orderBy(desc(jobOrders.number));
   // Staff and admins a card can be assigned to.

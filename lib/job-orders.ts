@@ -76,3 +76,56 @@ export function jobOrderNumberFromRef(ref: string) {
   const match = /^jo-(\d{1,9})$/i.exec(ref);
   return match ? Number(match[1]) : null;
 }
+
+const MAX_COLUMNS = 20;
+export const MAX_JOB_ORDER_ROWS = 2000;
+const cell = (value: unknown, max: number) => String(value ?? "").trim().slice(0, max);
+
+// Cleans a pasted order list: a header row and at least one filled row. Returns a message when it cannot be used.
+export function cleanJobOrderTable(columns: unknown, rows: unknown): { columns: string[]; rows: string[][] } | { error: string } {
+  if (!Array.isArray(columns) || !Array.isArray(rows)) return { error: "Paste the order list." };
+  const header = columns.slice(0, MAX_COLUMNS).map(c => cell(c, 60));
+  if (!header.length || header.every(c => !c)) return { error: "The pasted list needs a header row, like Name, Designation, Size." };
+  if (rows.length > MAX_JOB_ORDER_ROWS) return { error: `A job order can hold up to ${MAX_JOB_ORDER_ROWS} rows.` };
+  const body = rows
+    .map(row => header.map((_, i) => cell(Array.isArray(row) ? row[i] : "", 200)))
+    .filter(row => row.some(Boolean));
+  if (!body.length) return { error: "The pasted list has no rows under the header." };
+  return { columns: header, rows: body };
+}
+
+// Splits one line of a CSV list: commas (or semicolons) between cells, and quotes around a cell that
+// holds a comma, e.g. "Dela Cruz, Juan",10,M. Two quotes inside quotes stand for one.
+function splitDelimited(line: string, delimiter: string) {
+  const cells: string[] = [];
+  let cell = "", quoted = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (quoted) {
+      if (ch === '"' && line[i + 1] === '"') { cell += '"'; i++; }
+      else if (ch === '"') quoted = false;
+      else cell += ch;
+    } else if (ch === '"' && !cell.trim()) { quoted = true; cell = ""; }
+    else if (ch === delimiter) { cells.push(cell); cell = ""; }
+    else cell += ch;
+  }
+  cells.push(cell);
+  return cells.map(value => value.trim());
+}
+
+// Reads an order list, first line = header. Works with rows copied from Excel or Google Sheets (tabs)
+// and with lists typed on a phone with commas (CSV) or semicolons. Each line is read on its own,
+// so comma rows can be added under a pasted list. Markdown code fences around the paste are ignored.
+export function parseOrderList(text: string) {
+  const lines = text.split(/\r?\n/).filter(line => line.trim() && !/^\s*```/.test(line));
+  const cells = lines.map(line => line.includes("\t") ? line.split("\t").map(cell => cell.trim().replace(/^"(.*)"$/, "$1"))
+    : splitDelimited(line, line.includes(",") ? "," : ";"));
+  const [columns = [], ...rows] = cells;
+  return { columns, rows: rows.map(row => columns.map((_, i) => row[i] ?? "")) };
+}
+
+// The list as comma-separated text for editing (easy to change on a phone); cells with commas or quotes are quoted.
+export function formatOrderList(order: { columns: string[]; rows: string[][] }) {
+  const cell = (value: string) => /[",;]/.test(value) || value !== value.trim() ? '"' + value.replace(/"/g, '""') + '"' : value;
+  return [order.columns, ...order.rows].map(row => row.map(cell).join(",")).join("\n");
+}
