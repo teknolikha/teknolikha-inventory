@@ -1,6 +1,6 @@
 // Web addresses for each menu, e.g. /items, /joborders/jo-001 or /invoices/tkn-inv-2026-0013.
 export const VIEW_PATHS = {
-  dashboard: "",
+  dashboard: "dashboard",
   customers: "customers",
   items: "items",
   quotes: "quotes",

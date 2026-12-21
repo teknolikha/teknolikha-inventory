@@ -6,9 +6,9 @@ import { routeFromSegments } from "../../lib/app-routes";
 
 export const dynamic = "force-dynamic";
 
-// One page serves every menu address (/, /items, /joborders/jo-001, ...).
-export default async function Home({ params }: { params: Promise<{ path?: string[] }> }) {
-  const { path = [] } = await params;
+// One page serves every menu address (/dashboard, /items, /joborders/jo-001, ...). The home page (/) is the public site.
+export default async function Home({ params }: { params: Promise<{ path: string[] }> }) {
+  const { path } = await params;
   if (!routeFromSegments(path)) notFound();
 
   const session = await auth();
@@ -16,7 +16,7 @@ export default async function Home({ params }: { params: Promise<{ path?: string
 
   if (!user?.id || !user.email) {
     const back = "/" + path.join("/");
-    redirect(back === "/" ? "/login" : "/login?callbackUrl=" + encodeURIComponent(back));
+    redirect(back === "/dashboard" ? "/login" : "/login?callbackUrl=" + encodeURIComponent(back));
   }
 
   const data = await getSnapshot({

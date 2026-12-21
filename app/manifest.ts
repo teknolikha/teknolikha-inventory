@@ -7,7 +7,7 @@ export default function manifest(): MetadataRoute.Manifest {
     name: "Teknolikha Business Center",
     short_name: "Teknolikha",
     description: "Invoices, job orders, production board and stock for Teknolikha.",
-    start_url: "/",
+    start_url: "/dashboard",
     scope: "/",
     display: "standalone",
     orientation: "any",

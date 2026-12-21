@@ -465,3 +465,19 @@ html.dark img[src$="teknolikha-logo.svg"]:not(aside *) { filter: invert(1) hue-r
 html.dark :is(.text-brand-strong, .hover\:text-brand-strong:hover, .focus-visible\:text-brand-strong:focus-visible, .text-brand):not(aside *) { color: #b59cff; }
 html.dark ::placeholder { color: #6b7690; }
 html.dark .rich-text a { color: #b59cff; }
+
+/* Home page: the content rises in one piece at a time, the logo pops in, the glows drift slowly
+   and "coming soon." shimmers. Turned off for people who ask their device for less motion. */
+@keyframes home-rise { from { opacity: 0; transform: translateY(22px); filter: blur(6px); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes home-pop { 0% { opacity: 0; transform: scale(.6) rotate(-10deg); } 60% { opacity: 1; transform: scale(1.08) rotate(3deg); } 100% { transform: none; } }
+@keyframes home-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
+@keyframes home-drift { 0%, 100% { transform: translate(0, 0) scale(1); } 50% { transform: translate(40px, 30px) scale(1.12); } }
+@keyframes home-shimmer { from { background-position: 0% 50%; } to { background-position: 200% 50%; } }
+.home-rise { animation: home-rise .8s cubic-bezier(.2, .8, .2, 1) both; animation-delay: var(--delay, 0ms); }
+.home-logo { animation: home-pop .9s cubic-bezier(.2, .8, .2, 1) both, home-float 5s ease-in-out 1s infinite; }
+.home-drift { animation: home-drift 14s ease-in-out infinite; }
+.home-drift-slow { animation: home-drift 20s ease-in-out infinite reverse; }
+.home-shimmer { background-size: 200% auto; animation: home-shimmer 6s linear infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .home-rise, .home-logo, .home-drift, .home-drift-slow, .home-shimmer { animation: none; }
+}

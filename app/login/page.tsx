@@ -14,7 +14,7 @@ function getCallbackUrl() {
     return requestedUrl;
   }
 
-  return "/";
+  return "/dashboard";
 }
 
 export default function LoginPage() {
