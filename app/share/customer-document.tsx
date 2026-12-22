@@ -127,7 +127,7 @@ export function CustomerDocument(props: DocumentProps) {
     ? <GcashPay balance={balance} reference={doc.number} name={organization.gcashName} number={organization.gcashNumber} qr={organization.gcashQr} />
     : undefined;
   return <Shell organization={organization} kindLabel={type} reference={doc.number} notice={notice} showPayment={kind === "invoice"} pay={pay}>
-    <DocumentView kind={kind} doc={doc} customerName={customer.name} lines={lines} itemName={itemName} actions={buttons}
+    <DocumentView stackOnPhone kind={kind} doc={doc} customerName={customer.name} lines={lines} itemName={itemName} actions={buttons}
       afterTotals={kind === "invoice" ? <PaymentHistory payments={props.payments} /> : undefined}>{message}</DocumentView>
   </Shell>;
 }

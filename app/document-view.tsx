@@ -35,7 +35,7 @@ const stageColor: Record<string, string> = {
 };
 
 // Read-only view of one invoice or quote: details, line items, totals, and the actions passed in.
-export function DocumentView({ doc, kind, customerName, lines, itemName, actions, children, afterTotals }: {
+export function DocumentView({ doc, kind, customerName, lines, itemName, actions, children, afterTotals, stackOnPhone = false }: {
   doc: Invoice | Quote;
   kind: "invoice" | "quote";
   customerName: string;
@@ -45,6 +45,8 @@ export function DocumentView({ doc, kind, customerName, lines, itemName, actions
   children?: ReactNode;
   // Shown under the totals, above the actions (the customer link puts the payment history here).
   afterTotals?: ReactNode;
+  // The customer link: on phones the items show as a list that fits the screen instead of a table that scrolls sideways.
+  stackOnPhone?: boolean;
 }) {
   const invoice = kind === "invoice" ? doc as Invoice : null;
   const quote = kind === "quote" ? doc as Quote : null;
@@ -65,7 +67,21 @@ export function DocumentView({ doc, kind, customerName, lines, itemName, actions
       {invoice && invoice.orderProgress !== "Untracked" && row("Order progress", <strong className={stageColor[invoice.orderProgress] ?? "text-slate-700"}>{invoice.orderProgress}</strong>)}
     </dl>
     {children}
-    <div className="overflow-x-auto rounded-lg border border-slate-200">
+    {stackOnPhone && <div className="overflow-hidden rounded-lg border border-slate-200 sm:hidden">
+      <p className="bg-brand px-3 py-2 text-xs font-semibold text-white">Items</p>
+      <ul className="divide-y divide-slate-100">{sorted.map((line, index) => {
+        const { itemName: name, description } = unpackDescription(line, itemName(line.itemId));
+        return <li key={line.id} className="grid gap-1 px-3 py-2.5 text-xs">
+          <p className="flex gap-2"><span className="shrink-0 text-slate-400">{index + 1}.</span>
+            <span className="min-w-0 break-words">{name && <strong className="block text-slate-900">{name}</strong>}{description && <span className="whitespace-pre-wrap text-slate-600">{description}</span>}</span></p>
+          <p className="flex items-baseline justify-between gap-3 pl-5 tabular-nums">
+            <span className="text-slate-500">{line.quantity} {pieceUnit(line.unit, line.quantity)} × {money(line.unitPrice)}</span>
+            <strong className="text-slate-900">{money(line.amount)}</strong></p>
+        </li>;
+      })}</ul>
+      {!sorted.length && <p className="p-3 text-xs text-slate-500">No line items.</p>}
+    </div>}
+    <div className={`overflow-x-auto rounded-lg border border-slate-200 ${stackOnPhone ? "hidden sm:block" : ""}`}>
       <table className="w-full min-w-[480px] border-collapse text-left text-xs">
         <thead className="bg-brand text-white"><tr>
           <th className="px-3 py-2 font-semibold">#</th><th className="px-3 py-2 font-semibold">Item &amp; description</th>
