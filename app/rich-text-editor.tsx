@@ -179,6 +179,25 @@ export function RichTextEditor({ value, onChange, placeholder, disabled = false 
 }
 
 // Plain-text preview of a Markdown description, for card faces.
+// The description shown as formatted text (headings, lists, pictures, links), without editing.
+export function RichTextView({ value }: { value: string }) {
+  const editor = useEditor({
+    immediatelyRender: false,
+    editable: false,
+    extensions: [
+      StarterKit.configure({ heading: { levels: [1, 2, 3, 4, 5, 6] }, link: { openOnClick: true, autolink: true, defaultProtocol: "https", HTMLAttributes: { target: "_blank", rel: "noopener noreferrer" } } }),
+      Image.configure({ allowBase64: false }),
+      TaskList,
+      TaskItem.configure({ nested: true }),
+      Markdown,
+    ],
+    content: value,
+    contentType: "markdown",
+    editorProps: { attributes: { class: "rich-text outline-none" } },
+  }, [value]);
+  return <EditorContent editor={editor} className="break-words text-sm text-slate-800" />;
+}
+
 export function markdownPreview(markdown: string) {
   return markdown
     .replace(/!\[[^\]]*\]\([^)]*\)/g, "")

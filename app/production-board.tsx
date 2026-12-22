@@ -1,11 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useState, type DragEvent } from "react";
-import { CalendarClock, ChevronLeft, ChevronRight, CircleCheck, ClipboardList, FileText, Image as ImageIcon, Pencil, Plus, Search, Trash2, UserRound } from "lucide-react";
+import { CalendarClock, ChevronLeft, ChevronRight, CircleCheck, ClipboardList, Eye, FileText, Image as ImageIcon, Pencil, Plus, Search, Trash2, UserRound } from "lucide-react";
 import type { AppSnapshot } from "../lib/invoice-data";
 import { orderStages } from "../lib/orders";
 import { EntryPopup } from "./entry-popup";
-import { RichTextEditor, firstPicture, markdownPreview, pictureCount } from "./rich-text-editor";
+import { RichTextEditor, RichTextView, firstPicture, markdownPreview, pictureCount } from "./rich-text-editor";
 import { OrderTable, SizeSummary } from "./job-order-table";
 import { jobOrderReference, jobOrderStatusLabel, type JobOrderStatus } from "../lib/job-orders";
 import { displayDate } from "../lib/document-format";
@@ -27,6 +27,7 @@ const COLUMNS: { stage: Stage; label: string; bar: string; dot: string; tint: st
   { stage: "Picked up", label: "Done", bar: "border-t-emerald-500", dot: "bg-emerald-500", tint: "bg-emerald-50 text-emerald-700" },
 ];
 const DONE_SHOWN = 10;
+const viewButton = "inline-flex flex-1 items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-xs font-semibold ring-1 transition";
 const inputClass = "mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-brand focus:ring-4 focus:ring-brand/15";
 const labelClass = "text-xs font-semibold uppercase tracking-[0.08em] text-slate-500";
 const primaryButton = "inline-flex items-center justify-center gap-2 rounded-xl bg-brand bg-linear-110 from-brand-2 via-brand-purple to-brand-pink px-3.5 py-2.5 text-sm font-semibold text-white shadow-md shadow-brand/30 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50";
@@ -63,6 +64,7 @@ export function ProductionBoard({ invoices, customers, admin, memberId, openCard
   const [assigneeFilter, setAssigneeFilter] = useLocalSetting("teknolikha.production.assignee", "all", anyFilter);
   // Job order details shown in a popup over the board.
   const [viewingOrder, setViewingOrder] = useState<JobOrder | null>(null);
+  const [viewingCard, setViewingCard] = useState<Card | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -269,6 +271,10 @@ export function ProductionBoard({ invoices, customers, admin, memberId, openCard
                     {invoice && balance === 0 && <span className="rounded-md bg-emerald-50 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-700">Paid</span>}
                     {pictures > (cover ? 1 : 0) && <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-400"><ImageIcon size={12} />{pictures}</span>}
                   </div>
+                  <div className="mt-2.5 flex gap-1.5">
+                    <button type="button" onClick={() => setViewingCard(card)} className={viewButton + " text-brand-strong ring-brand/25 hover:bg-brand-tint"}><Eye size={13} /> View card</button>
+                    {order && <button type="button" onClick={() => setViewingOrder(order)} className={viewButton + " text-emerald-800 ring-emerald-200 hover:bg-emerald-50"}><ClipboardList size={13} /> Job order</button>}
+                  </div>
                   <div className="mt-2.5 flex items-center gap-2">
                     <span className="min-w-0 truncate text-[11px] text-slate-400">{shortDate(card.createdAt)}{invoice ? "" : order ? "" : " · No invoice"}</span>
                     {/* Move buttons: always on touch screens, on hover with a mouse. */}
@@ -294,6 +300,36 @@ export function ProductionBoard({ invoices, customers, admin, memberId, openCard
       })}
     </div>
 
+    {viewingCard && (() => {
+      const card = viewingCard;
+      const invoice = card.invoiceId ? invoiceById.get(card.invoiceId) : undefined;
+      const order = card.jobOrderId ? orderById.get(card.jobOrderId) : undefined;
+      const assignee = card.assignedTo ? personById.get(card.assignedTo) : undefined;
+      const column = COLUMNS.find(entry => entry.stage === card.stage);
+      const pickup = String(invoice?.pickupDate ?? "") || order?.pickupDate || "";
+      const balance = invoice ? Math.max(0, invoice.total - invoice.paidAmount) : 0;
+      return <EntryPopup wide title={nameOf(card)} busy={false} onClose={() => setViewingCard(null)}>
+        <div className="grid gap-4 text-sm">
+          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">
+            <dt className="text-slate-500">Column</dt><dd><span className={`rounded-full px-2 py-0.5 text-xs font-bold ${column?.tint ?? ""}`}>{column?.label ?? card.stage}</span></dd>
+            <dt className="text-slate-500">Assigned to</dt><dd className="font-semibold">{assignee ? assignee.name + (assignee.id === memberId ? " (you)" : "") : "Not assigned"}</dd>
+            {invoice && <><dt className="text-slate-500">Invoice</dt><dd><span className="font-semibold">{invoice.number}</span> · {peso(invoice.total)}{balance > 0 ? <span className="text-rose-700"> · {peso(balance)} due</span> : <span className="text-emerald-700"> · Paid</span>}</dd></>}
+            {order && <><dt className="text-slate-500">Job order</dt><dd className="font-semibold">{jobOrderReference(order)}{order.subject ? " · " + order.subject : ""}</dd></>}
+            <dt className="text-slate-500">Pickup date</dt><dd>{pickup ? displayDate(pickup) : "—"}</dd>
+            <dt className="text-slate-500">Created</dt><dd>{shortDate(card.createdAt)}</dd>
+          </dl>
+          <div className="rounded-xl border border-slate-200 px-4 py-3">
+            {card.details.trim() ? <RichTextView value={card.details} /> : <p className="text-slate-400">No description.</p>}
+          </div>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {invoice && <button type="button" className={secondaryButton + " mr-auto"} onClick={() => { setViewingCard(null); onOpenInvoice(invoice.number); }}><FileText size={15} /> View invoice</button>}
+            {order && <button type="button" className={secondaryButton + (invoice ? "" : " mr-auto")} onClick={() => setViewingOrder(order)}><ClipboardList size={15} /> View job order</button>}
+            <button type="button" className={secondaryButton} onClick={() => setViewingCard(null)}>Close</button>
+            <button type="button" className={primaryButton} onClick={() => { setViewingCard(null); openCard(card); }}><Pencil size={15} /> Edit card</button>
+          </div>
+        </div>
+      </EntryPopup>;
+    })()}
     {viewingOrder && <EntryPopup wide title={`${jobOrderReference(viewingOrder)} · ${customerById.get(viewingOrder.customerId)?.name || "Customer"}`} busy={false} onClose={() => setViewingOrder(null)}>
       <div className="grid gap-3 text-sm">
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
