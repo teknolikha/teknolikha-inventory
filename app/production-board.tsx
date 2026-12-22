@@ -11,7 +11,7 @@ import { jobOrderReference, jobOrderStatusLabel, type JobOrderStatus } from "../
 import { displayDate } from "../lib/document-format";
 import { useLocalSetting } from "../lib/local-setting";
 
-// Production Board: one card per order, moved Queued → Production → Ready for pickup → Done.
+// Production Board: one card per order, moved Queued → Ready → Production → Ready for pickup → Done.
 // Done is the invoice's "Picked up"; moving a linked card also moves its invoice.
 
 type Stage = typeof orderStages[number];
@@ -22,12 +22,13 @@ type Draft = { id?: string; customerId: string; invoiceId: string; jobOrderId: s
 
 const COLUMNS: { stage: Stage; label: string; bar: string; dot: string; tint: string }[] = [
   { stage: "Queued", label: "Queued", bar: "border-t-slate-400", dot: "bg-slate-400", tint: "bg-slate-100 text-slate-600" },
+  { stage: "Ready", label: "Ready", bar: "border-t-emerald-500", dot: "bg-emerald-500", tint: "bg-emerald-50 text-emerald-700" },
   { stage: "In production", label: "Production", bar: "border-t-brand", dot: "bg-brand", tint: "bg-brand-tint text-brand-strong" },
   { stage: "Ready for pickup", label: "Ready for pickup", bar: "border-t-amber-500", dot: "bg-amber-500", tint: "bg-amber-50 text-amber-700" },
-  { stage: "Picked up", label: "Done", bar: "border-t-emerald-500", dot: "bg-emerald-500", tint: "bg-emerald-50 text-emerald-700" },
+  { stage: "Picked up", label: "Done", bar: "border-t-sky-500", dot: "bg-sky-500", tint: "bg-sky-50 text-sky-700" },
 ];
 const DONE_SHOWN = 10;
-const viewButton = "inline-flex flex-1 items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-xs font-semibold ring-1 transition";
+const viewButton = "inline-flex flex-[1_1_6rem] items-center justify-center gap-1 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-semibold ring-1 transition";
 const inputClass = "mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-brand focus:ring-4 focus:ring-brand/15";
 const labelClass = "text-xs font-semibold uppercase tracking-[0.08em] text-slate-500";
 const primaryButton = "inline-flex items-center justify-center gap-2 rounded-xl bg-brand bg-linear-110 from-brand-2 via-brand-purple to-brand-pink px-3.5 py-2.5 text-sm font-semibold text-white shadow-md shadow-brand/30 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50";
@@ -211,7 +212,7 @@ export function ProductionBoard({ invoices, customers, admin, memberId, openCard
     {error && <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
 
     {/* Phones and tablets scroll sideways; wide screens show all four columns. */}
-    <div className="-mx-1 flex snap-x snap-mandatory items-start gap-3 overflow-x-auto px-1 pb-2 xl:grid xl:grid-cols-4 xl:overflow-visible">
+    <div className="-mx-1 flex snap-x snap-mandatory items-start gap-3 overflow-x-auto px-1 pb-2 xl:grid xl:grid-cols-5 xl:overflow-visible">
       {COLUMNS.map((column, columnIndex) => {
         const inColumn = visible.filter(card => card.stage === column.stage);
         const done = column.stage === "Picked up";
@@ -253,7 +254,7 @@ export function ProductionBoard({ invoices, customers, admin, memberId, openCard
                   <button type="button" onClick={() => openCard(card)}
                     className="block w-full cursor-grab pr-7 text-left active:cursor-grabbing" aria-label={`Edit card for ${nameOf(card)}`}>
                     <strong className={`flex items-start gap-1.5 break-words text-sm font-bold ${done ? "text-slate-500" : "text-slate-900"}`}>
-                      {done && <CircleCheck size={16} className="mt-px shrink-0 text-emerald-500" />}{nameOf(card)}</strong>
+                      {done && <CircleCheck size={16} className="mt-px shrink-0 text-sky-500" />}{nameOf(card)}</strong>
                     {preview && <span className="mt-1 line-clamp-3 block whitespace-pre-line break-words text-xs leading-relaxed text-slate-500">{preview}</span>}
                   </button>
                   {/* Edit icon: the obvious way in (the whole card face opens it too). */}
@@ -271,7 +272,7 @@ export function ProductionBoard({ invoices, customers, admin, memberId, openCard
                     {invoice && balance === 0 && <span className="rounded-md bg-emerald-50 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-700">Paid</span>}
                     {pictures > (cover ? 1 : 0) && <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-400"><ImageIcon size={12} />{pictures}</span>}
                   </div>
-                  <div className="mt-2.5 flex gap-1.5">
+                  <div className="mt-2.5 flex flex-wrap gap-1.5">
                     <button type="button" onClick={() => setViewingCard(card)} className={viewButton + " text-brand-strong ring-brand/25 hover:bg-brand-tint"}><Eye size={13} /> View card</button>
                     {order && <button type="button" onClick={() => setViewingOrder(order)} className={viewButton + " text-emerald-800 ring-emerald-200 hover:bg-emerald-50"}><ClipboardList size={13} /> Job order</button>}
                   </div>

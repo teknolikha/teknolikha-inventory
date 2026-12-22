@@ -37,7 +37,7 @@ export async function sendMorningReminders(now = new Date()) {
     LEFT JOIN invoices i ON i.id = c.invoice_id AND i.status <> 'void'
     LEFT JOIN job_orders j ON j.id = c.job_order_id
     WHERE c.organization_id = ${ORGANIZATION_ID}
-      AND (CASE WHEN i.order_progress IN ('Queued', 'In production', 'Ready for pickup', 'Picked up') THEN i.order_progress ELSE c.stage END) <> 'Picked up'
+      AND (CASE WHEN i.order_progress IN ('Queued', 'Ready', 'In production', 'Ready for pickup', 'Picked up') THEN i.order_progress ELSE c.stage END) <> 'Picked up'
       AND COALESCE(NULLIF(i.pickup_date, ''), NULLIF(j.pickup_date, '')) <= ${day}`);
   const due = (result.rows as DueCard[]).filter(card => /^\d{4}-\d{2}-\d{2}$/.test(card.pickup));
   if (!due.length) return;

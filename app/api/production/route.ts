@@ -6,7 +6,7 @@ import { AppAccessError, ensureMember, requireAdmin } from "../../../lib/invoice
 import { orderStages } from "../../../lib/orders";
 import { notifyPeople } from "../../../lib/notifications";
 
-// Production Board: cards move Queued → In production → Ready for pickup → Picked up (shown as "Done").
+// Production Board: cards move Queued → Ready → In production → Ready for pickup → Picked up (shown as "Done").
 // A card linked to an invoice keeps the invoice's order progress in step, both ways.
 
 const ORGANIZATION_ID = "teknolikha";
@@ -32,7 +32,7 @@ async function removeOldDoneCards() {
     DELETE FROM production_cards c USING production_cards c2
     LEFT JOIN invoices i ON i.id = c2.invoice_id AND i.organization_id = ${ORGANIZATION_ID}
     WHERE c.id = c2.id AND c.organization_id = ${ORGANIZATION_ID}
-      AND (CASE WHEN i.order_progress IN ('Queued', 'In production', 'Ready for pickup', 'Picked up') THEN i.order_progress ELSE c.stage END) = 'Picked up'
+      AND (CASE WHEN i.order_progress IN ('Queued', 'Ready', 'In production', 'Ready for pickup', 'Picked up') THEN i.order_progress ELSE c.stage END) = 'Picked up'
       AND GREATEST(c.updated_at, COALESCE(i.updated_at::timestamptz, c.updated_at)) < now() - make_interval(days => ${DONE_KEEP_DAYS})
     RETURNING c.details`);
   const pictures = removed.rows.flatMap(row => [...String((row as { details?: string }).details ?? "").matchAll(/\/api\/production\/images\/([0-9a-f-]{36})/g)].map(match => match[1]));

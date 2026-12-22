@@ -31,7 +31,7 @@ export const quoteStatusColor: Record<string, string> = {
   draft: "text-orange-600", sent: "text-blue-700", approved: "text-green-700", declined: "text-red-700", converted: "text-violet-700",
 };
 const stageColor: Record<string, string> = {
-  Queued: "text-orange-600", "In production": "text-blue-700", "Ready for pickup": "text-violet-700", "Picked up": "text-green-700",
+  Queued: "text-orange-600", Ready: "text-green-600", "In production": "text-blue-700", "Ready for pickup": "text-violet-700", "Picked up": "text-sky-600",
 };
 
 // Read-only view of one invoice or quote: details, line items, totals, and the actions passed in.

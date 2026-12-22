@@ -628,7 +628,7 @@ function Dashboard({ data, period, setPeriod, setView, onFocus, onNewOrder, onNe
     { label: "Late pickups", list: withPickup.filter(i => String(i.pickupDate) < todayKey), alert: true },
     { label: "Pickup today", list: withPickup.filter(i => i.pickupDate === todayKey) },
     { label: "Pickup tomorrow", list: withPickup.filter(i => i.pickupDate === dayKey(1)) },
-    ...orderStages.slice(0, 3).map(stage => ({ label: stage as string, list: live.filter(i => i.orderProgress === stage) })),
+    ...orderStages.slice(0, -1).map(stage => ({ label: stage as string, list: live.filter(i => i.orderProgress === stage) })),
     { label: "Ready but unpaid", list: unpaid.filter(i => i.orderProgress === "Ready for pickup"), alert: true },
     ...(isAdmin ? [{ label: "Overdue payments", list: overdue, alert: true }] : []),
   ];
@@ -822,9 +822,10 @@ function QuotesView({ onView, onCopyLink, quotes, customers, onAdd, onEdit, onDe
 const orderStageColors: Record<(typeof orderStages)[number] | "Untracked", string> = {
   Untracked: "text-slate-500",
   Queued: "text-orange-600",
+  Ready: "text-green-600",
   "In production": "text-blue-700",
   "Ready for pickup": "text-violet-700",
-  "Picked up": "text-green-700",
+  "Picked up": "text-sky-600",
 };
 
 function orderStageColor(stage: string) {
