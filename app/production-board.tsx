@@ -47,7 +47,7 @@ function addDays(date: string, days: number) {
 }
 const shortDate = (value: string) => new Date(value).toLocaleDateString("en-PH", { month: "short", day: "numeric", timeZone: "Asia/Manila" });
 
-export function ProductionBoard({ invoices, customers, admin, memberId, openCardId, onCardOpened, onOpenInvoice, onChanged }: {
+export function ProductionBoard({ invoices, customers, admin, memberId, openCardId, onCardOpened, onOpenInvoice, onChanged, onReady }: {
   invoices: AppSnapshot["invoices"];
   customers: AppSnapshot["customers"];
   admin: boolean;
@@ -56,6 +56,8 @@ export function ProductionBoard({ invoices, customers, admin, memberId, openCard
   openCardId: string | null;
   onCardOpened: () => void;
   onOpenInvoice: (number: string) => void;
+  // A linked invoice reached Ready for pickup: offer the message for the customer.
+  onReady?: (invoiceId: string) => void;
   // Reloads invoices after a card moved one, so the Invoices page shows the new order progress.
   onChanged: () => void;
 }) {
@@ -126,7 +128,10 @@ export function ProductionBoard({ invoices, customers, admin, memberId, openCard
     const before = cards;
     setCards(current => current?.map(entry => entry.id === card.id ? { ...entry, stage, updatedAt: new Date().toISOString() } : entry));
     setError("");
-    try { await send({ action: "move", id: card.id, stage }, Boolean(card.invoiceId)); }
+    try {
+      await send({ action: "move", id: card.id, stage }, Boolean(card.invoiceId));
+      if (stage === "Ready for pickup" && card.invoiceId) onReady?.(card.invoiceId);
+    }
     catch (e) { setCards(before); setError(e instanceof Error ? e.message : "Unable to move the card."); }
   }
 

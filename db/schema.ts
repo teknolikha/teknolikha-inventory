@@ -61,6 +61,8 @@ export const users = pgTable(
     passwordHash: text("password_hash").notNull(),
     role: text("role").notNull().default("staff"),
     status: text("status").notNull().default("active"),
+    // Which shop the person works at (e.g. MARIKABAN or TALISAY); cash on hand is totalled per branch.
+    branchId: text("branch_id"),
     createdAt,
     updatedAt,
   },
@@ -176,6 +178,8 @@ export const invoices = pgTable(
     orderProgress: text("order_progress").notNull().default("Untracked"),
     orderSource: text("order_source").notNull().default("Unspecified"),
     pickupDate: text("pickup_date").notNull().default(""),
+    // The branch (by name, e.g. TALISAY) where the customer picks the order up; empty when not set.
+    pickupBranch: text("pickup_branch").notNull().default(""),
     invoiceDate: text("invoice_date").notNull(),
     dueDate: text("due_date").notNull(),
     subject: text("subject").notNull().default(""),
@@ -398,3 +402,11 @@ export const dailyRuns = pgTable("daily_runs", {
   day: text("day").notNull(),
   ranAt: timestamp("ran_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
 }, table => [primaryKey({ name: "daily_runs_pk", columns: [table.organizationId, table.name, table.day] })]);
+
+// The shop's branches. Each user belongs to one; the Dashboard groups staff cash on hand by branch.
+export const branches = pgTable("branches", {
+  id: text("id").primaryKey(),
+  organizationId: text("organization_id").notNull(),
+  name: text("name").notNull(),
+  createdAt,
+}, table => [uniqueIndex("branches_name_unique").on(table.organizationId, table.name)]);

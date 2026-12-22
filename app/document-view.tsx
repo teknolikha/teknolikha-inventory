@@ -62,6 +62,7 @@ export function DocumentView({ doc, kind, customerName, lines, itemName, actions
         {row("Invoice date", displayDate(invoice.invoiceDate))}
         {row("Due date", displayDate(invoice.dueDate))}
         {invoice.pickupDate && row("Pickup date", displayDate(invoice.pickupDate))}
+        {invoice.pickupBranch && row("Pickup at", <strong className="text-slate-900">{invoice.pickupBranch}</strong>)}
       </> : quote && row("Quote date", displayDate(quote.quoteDate))}
       {row("Status", <strong className={(quote ? quoteStatusColor : invoiceStatusColor)[status] ?? "text-slate-700"}>{label(status)}</strong>)}
       {invoice && invoice.orderProgress !== "Untracked" && row("Order progress", <strong className={stageColor[invoice.orderProgress] ?? "text-slate-700"}>{invoice.orderProgress}</strong>)}

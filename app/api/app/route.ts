@@ -27,6 +27,7 @@ import {
   quoteItems,
   quotes,
   users,
+  branches,
 } from "../../../db/schema";
 import {
   AppAccessError,
@@ -402,9 +403,16 @@ async function saveInvoice(data: RecordInput, memberId: string) {
   if (pickupDate && (!/^\d{4}-\d{2}-\d{2}$/.test(pickupDate) || !Number.isFinite(Date.parse(pickupDate)) || new Date(pickupDate).toISOString().slice(0, 10) !== pickupDate)) {
     throw new AppAccessError("Choose a valid pickup date.");
   }
+  const pickupBranch = data.pickupBranch === undefined ? undefined : text(data.pickupBranch).toUpperCase();
+  if (pickupBranch) {
+    const [known] = await getDb().select({ id: branches.id }).from(branches)
+      .where(and(eq(branches.organizationId, ORGANIZATION_ID), eq(branches.name, pickupBranch))).limit(1);
+    if (!known) throw new AppAccessError("Choose a valid pickup branch.");
+  }
   const values = {
     ...(data.orderSource !== undefined && { orderSource: String(data.orderSource) }),
     ...(pickupDate !== undefined && { pickupDate }),
+    ...(pickupBranch !== undefined && { pickupBranch }),
     customerId,
     invoiceDate: date(data.invoiceDate),
     dueDate: date(data.dueDate),
@@ -685,9 +693,30 @@ async function saveOrganization(data: RecordInput) {
     .where(eq(organizations.id, ORGANIZATION_ID));
 }
 
+// The branch picked in the user form, or a new branch typed there (reused if that name already exists).
+async function userBranch(data: RecordInput) {
+  const db = getDb();
+  const typed = text(data.newBranch).replace(/\s+/g, " ").trim().toUpperCase().slice(0, 60);
+  if (typed) {
+    const [found] = await db.select({ id: branches.id }).from(branches)
+      .where(and(eq(branches.organizationId, ORGANIZATION_ID), eq(branches.name, typed))).limit(1);
+    if (found) return found.id;
+    const id = newId();
+    await db.insert(branches).values({ id, organizationId: ORGANIZATION_ID, name: typed });
+    return id;
+  }
+  const chosen = text(data.branchId);
+  if (!chosen) throw new AppAccessError("Choose the user's branch.");
+  const [found] = await db.select({ id: branches.id }).from(branches)
+    .where(and(eq(branches.organizationId, ORGANIZATION_ID), eq(branches.id, chosen))).limit(1);
+  if (!found) throw new AppAccessError("That branch was not found.");
+  return found.id;
+}
+
 async function saveUser(data: RecordInput) {
   const db = getDb();
   const now = new Date().toISOString();
+  const branchId = await userBranch(data);
   const id = asId(data.id);
   const role = text(data.role) === "admin" ? "admin" : "staff";
   const status = text(data.status) === "inactive" ? "inactive" : "active";
@@ -701,6 +730,7 @@ async function saveUser(data: RecordInput) {
         name: required(data.name, "Name"),
         role,
         status,
+        branchId,
         updatedAt: now,
         ...(password ? { passwordHash: await hashPassword(password) } : {}),
       })
@@ -713,6 +743,7 @@ async function saveUser(data: RecordInput) {
       name: required(data.name, "Name"),
       role,
       status,
+      branchId,
       passwordHash: await hashPassword(password),
       updatedAt: now,
     });

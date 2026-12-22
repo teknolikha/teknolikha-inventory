@@ -28,7 +28,7 @@ function readableOn(hex: string) {
 
 export function buildDocumentPdf(
   type: "Quote" | "Invoice",
-  document: { number: string; date: string; dueDate?: string; subject: string; terms: string; subtotal: number; discountType: string; discountValue: number; total: number; rewardDiscount?: number; paidAmount?: number; status?: string; pickupDate?: string | null; payments?: { paymentDate: string; method: string; amount: number }[] },
+  document: { number: string; date: string; dueDate?: string; subject: string; terms: string; subtotal: number; discountType: string; discountValue: number; total: number; rewardDiscount?: number; paidAmount?: number; status?: string; pickupDate?: string | null; pickupBranch?: string | null; payments?: { paymentDate: string; method: string; amount: number }[] },
   organization: AppSnapshot["organization"],
   customer: Customer | undefined,
   lines: { itemName: string; description: string; quantity: number; unit: string; unitPrice: number; amount: number }[],
@@ -97,6 +97,7 @@ export function buildDocumentPdf(
     [isInvoice ? "Invoice Date :" : "Quote Date :", displayDate(document.date)],
     ...(document.dueDate ? [["Due Date :", displayDate(document.dueDate)] as [string, string]] : []),
     ...(document.pickupDate ? [["Pickup Date :", displayDate(document.pickupDate)] as [string, string]] : []),
+    ...(document.pickupBranch ? [["Pickup At :", document.pickupBranch] as [string, string]] : []),
     ...(isInvoice ? [["Status :", document.status === "void" ? "Void" : paid >= document.total ? "Paid" : paid ? "Partially Paid" : "Unpaid"] as [string, string]] : []),
   ];
   let rightY = rowTop;

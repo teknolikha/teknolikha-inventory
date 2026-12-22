@@ -2,6 +2,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { getDb } from "../db";
 import {
   archivedYears,
+  branches,
   customers,
   expenseCategories,
   expenses,
@@ -34,6 +35,7 @@ const publicUserColumns = {
   name: users.name,
   role: users.role,
   status: users.status,
+  branchId: users.branchId,
   createdAt: users.createdAt,
   updatedAt: users.updatedAt,
 };
@@ -52,6 +54,7 @@ export type AppSnapshot = {
   expenseCategories: (typeof expenseCategories.$inferSelect)[];
   expenses: (typeof expenses.$inferSelect)[];
   users: Omit<AppMember, "invoiceColumns">[];
+  branches: { id: string; name: string }[];
 };
 
 export class AppAccessError extends Error {}
@@ -111,6 +114,7 @@ export async function getSnapshot(identity: AppIdentity): Promise<AppSnapshot> {
     expenseRows,
     userRows,
     yearRows,
+    branchRows,
   ] = await Promise.all([
     db
       .select()
@@ -151,6 +155,7 @@ export async function getSnapshot(identity: AppIdentity): Promise<AppSnapshot> {
       .orderBy(desc(expenses.expenseDate), desc(expenses.createdAt)),
     member.role === "admin" ? db.select(publicUserColumns).from(users).orderBy(users.name) : [],
     db.select({ year: archivedYears.year }).from(archivedYears).where(eq(archivedYears.organizationId, ORGANIZATION_ID)).orderBy(desc(archivedYears.year)),
+    db.select({ id: branches.id, name: branches.name }).from(branches).where(eq(branches.organizationId, ORGANIZATION_ID)).orderBy(branches.name),
   ]);
 
   return {
@@ -167,6 +172,7 @@ export async function getSnapshot(identity: AppIdentity): Promise<AppSnapshot> {
     expenseCategories: categoryRows,
     expenses: expenseRows,
     users: userRows,
+    branches: branchRows,
   };
 }
 

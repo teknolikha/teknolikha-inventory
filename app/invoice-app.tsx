@@ -172,6 +172,9 @@ export default function InvoiceApp({ initialData, initialPath }: { initialData: 
   const [error, setError] = useState<string | null>(null);
   // The customer link shown in the invoice view after "Copy customer link".
   const [shared, setShared] = useState<{ id: string; link: string; copied: boolean } | null>(null);
+  // After an order moves to Ready for pickup: offers the message for the customer. readyText is shown when copying was blocked.
+  const [readyPrompt, setReadyPrompt] = useState<string | null>(null);
+  const [readyText, setReadyText] = useState<string | null>(null);
   // The address bar follows the menu, and Back/Forward move between menus.
   useEffect(() => {
     const follow = () => {
@@ -285,6 +288,37 @@ export default function InvoiceApp({ initialData, initialPath }: { initialData: 
     const result = await copyCustomerLink(kind, record);
     if (result === "manual") goTo(kind, record.number);
     return result === "copied";
+  }
+
+  // "Your order is ready" text for Messenger or SMS: where to pick up, what is left to pay and the invoice link.
+  async function copyReadyMessage(invoiceId: string) {
+    const invoice = data.invoices.find(entry => entry.id === invoiceId);
+    if (!invoice) return;
+    let token = invoice.shareToken;
+    if (!token) {
+      await mutate("shareInvoice", { id: invoice.id }, "Customer link ready", (snapshot) => {
+        token = snapshot.invoices.find((entry) => entry.id === invoice.id)?.shareToken ?? null;
+      });
+    }
+    if (!token) return;
+    const link = customerLink(window.location.origin, "invoices", invoice.number, token);
+    warmPreview(link);
+    const customer = customerName(data.customers, invoice.customerId);
+    const balance = Math.max(0, invoice.total - invoice.paidAmount);
+    const shop = data.organization.name || "Teknolikha";
+    const text = [
+      `Hi ${customer}! Your order (${invoice.number}) is now ready for pickup${invoice.pickupBranch ? ` at ${shop} ${invoice.pickupBranch}` : ` at ${shop}`}.`,
+      balance > 0 ? `Balance to pay upon pickup: ${money(balance)}` : "Your order is fully paid. Thank you!",
+      `View your invoice: ${link}`,
+      "See you soon!",
+    ].join("\n\n");
+    setReadyPrompt(null);
+    if (await copyText(text)) {
+      setNotice("Pickup message copied. Paste it in Messenger or SMS.");
+      window.setTimeout(() => setNotice(null), 3200);
+    } else {
+      setReadyText(text);
+    }
   }
 
   async function outputDocument(record: Invoice | Quote, mode: "print" | "download" | "png") {
@@ -413,6 +447,11 @@ export default function InvoiceApp({ initialData, initialPath }: { initialData: 
 
         <div className="mx-auto max-w-[1600px] px-4 py-6 sm:px-7 sm:py-8 lg:px-9">
           {notice ? <div className="mb-5 flex animate-in fade-in slide-in-from-top-2 duration-300 items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800"><Check size={17} />{notice}</div> : null}
+          {readyPrompt && (() => { const ready = data.invoices.find(entry => entry.id === readyPrompt); return ready ? <div className="mb-5 flex flex-wrap animate-in fade-in slide-in-from-top-2 duration-300 items-center gap-3 rounded-xl border border-violet-200 bg-violet-50 px-4 py-3 text-sm text-violet-900">
+            <span className="min-w-0 flex-1"><strong>{ready.number}</strong> · {customerName(data.customers, ready.customerId)} is ready for pickup{ready.pickupBranch ? ` at ${ready.pickupBranch}` : ""}. Let the customer know?</span>
+            <button disabled={busy} className={primaryButton} onClick={() => void copyReadyMessage(ready.id)}>Copy message for customer</button>
+            <button onClick={() => setReadyPrompt(null)} aria-label="Dismiss" className="rounded-lg p-1.5 text-violet-700 hover:bg-violet-100"><X size={16} /></button>
+          </div> : null; })()}
           {error ? <div className="mb-5 flex animate-in fade-in slide-in-from-top-2 duration-300 items-start justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-800"><span>{error}</span><button onClick={() => setError(null)} aria-label="Dismiss"><X size={16} /></button></div> : null}
           <div key={view} className="view-enter">
           {view !== "dashboard" ? <div className="mb-7"><p className="text-xs font-bold uppercase tracking-[0.13em] text-brand">{activeTitle.eyebrow}</p><h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">{activeTitle.title}</h1><p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">{activeTitle.description}</p></div> : null}
@@ -421,13 +460,13 @@ export default function InvoiceApp({ initialData, initialPath }: { initialData: 
           {view === "items" ? <ItemsView items={data.items} onAdd={() => setModal({ kind: "item" })} onEdit={(id) => setModal({ kind: "item", id })} onDelete={(id) => mutate("deleteItem", { id }, "Item deleted")} /> : null}
           {missingDocument && <p role="alert" className="mb-3 flex flex-wrap items-center gap-3 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900">{view === "invoices" ? "Invoice" : "Quote"} {route.ref?.toUpperCase()} was not found. It may have been deleted.<button className="font-bold underline" onClick={() => goTo(view)}>Show all {view}</button></p>}
           {view === "quotes" ? <QuotesView onView={(number) => goTo("quotes", number)} onCopyLink={(quote) => copyLinkFromRow("quotes", quote)} quotes={data.quotes} customers={customerById} onAdd={() => setModal({ kind: "quote" })} onEdit={(id) => setModal({ kind: "quote", id })} onDelete={(id) => mutate("deleteQuote", { id }, "Quote deleted")} onApprove={(id) => mutate("saveQuote", quotePayload(data, id, "approved"), "Quote approved")} onConvert={(id) => mutate("convertQuote", { id }, "Quote converted into an invoice")} onPrint={(id) => { const q = data.quotes.find((entry) => entry.id === id); if (q) void outputDocument(q, "print"); }} onDownload={(id, format) => { const q = data.quotes.find((entry) => entry.id === id); if (q) void outputDocument(q, format === "png" ? "png" : "download"); }} /> : null}
-          {view === "invoices" ? <InvoicesView onView={(number) => goTo("invoices", number)} onCopyLink={(invoice) => copyLinkFromRow("invoices", invoice)} focus={focus} onClearFocus={() => setFocus(null)} savedColumns={data.member.invoiceColumns} archived={data.archivedYears} admin={data.member.role === "admin"} busy={busy}
+          {view === "invoices" ? <InvoicesView branches={data.branches.map(branch => branch.name)} onView={(number) => goTo("invoices", number)} onCopyLink={(invoice) => copyLinkFromRow("invoices", invoice)} focus={focus} onClearFocus={() => setFocus(null)} savedColumns={data.member.invoiceColumns} archived={data.archivedYears} admin={data.member.role === "admin"} busy={busy}
             onArchive={(year, close) => mutate(close ? "archiveYear" : "reopenYear", { year }, close ? "Invoice year archived" : "Invoice year reopened")}
-            onStage={(invoice, stage) => mutate("updateOrderProgress", { id: invoice.id, previous: invoice.orderProgress, stage }, "Order progress updated")} onMarkSent={(id) => mutate("markInvoiceSent", { id }, "Invoice marked as sent")} onDuplicate={(copyId) => setModal({ kind: "invoice", copyId })} onHistory={openHistory} invoices={data.invoices} customers={customerById} onAdd={() => setModal({ kind: "invoice" })} onEdit={(id) => setModal({ kind: "invoice", id })} onDelete={(id) => mutate("deleteInvoice", { id }, "Draft invoice deleted")} onVoid={(id) => mutate("voidInvoice", { id }, "Invoice voided")} onPayment={(id) => setModal({ kind: "payment", invoiceId: id })} onPrint={(id) => { const invoice = data.invoices.find((entry) => entry.id === id); if (invoice) void outputDocument(invoice, "print"); }} onDownload={(id, format) => { const invoice = data.invoices.find((entry) => entry.id === id); if (invoice) void outputDocument(invoice, format === "png" ? "png" : "download"); }} /> : null}
+            onStage={(invoice, stage) => void mutate("updateOrderProgress", { id: invoice.id, previous: invoice.orderProgress, stage }, "Order progress updated").then(saved => { if (saved && stage === "Ready for pickup") setReadyPrompt(invoice.id); })} onReadyMessage={(id) => void copyReadyMessage(id)} onMarkSent={(id) => mutate("markInvoiceSent", { id }, "Invoice marked as sent")} onDuplicate={(copyId) => setModal({ kind: "invoice", copyId })} onHistory={openHistory} invoices={data.invoices} customers={customerById} onAdd={() => setModal({ kind: "invoice" })} onEdit={(id) => setModal({ kind: "invoice", id })} onDelete={(id) => mutate("deleteInvoice", { id }, "Draft invoice deleted")} onVoid={(id) => mutate("voidInvoice", { id }, "Invoice voided")} onPayment={(id) => setModal({ kind: "payment", invoiceId: id })} onPrint={(id) => { const invoice = data.invoices.find((entry) => entry.id === id); if (invoice) void outputDocument(invoice, "print"); }} onDownload={(id, format) => { const invoice = data.invoices.find((entry) => entry.id === id); if (invoice) void outputDocument(invoice, format === "png" ? "png" : "download"); }} /> : null}
           {view === "rewards" && <RewardsView error={error} data={data} busy={busy} onRedeem={(payload) => mutate("redeemRewards", payload, "Rewards applied to invoice")} />}
           {view === "expenses" ? <ExpensesView team={data.member.role === "admin" ? data.users : undefined} expenses={data.expenses} categories={categoryById} onAdd={() => setModal({ kind: "expense" })} onEdit={(id) => setModal({ kind: "expense", id })} onDelete={(id) => mutate("deleteExpense", { id }, "Expense deleted")} /> : null}
           {view === "payments" && <PaymentsView data={data} />}
-          {view === "production" && <ProductionBoard invoices={data.invoices} customers={data.customers} admin={isAdminMember} memberId={data.member.id} openCardId={route.ref} onCardOpened={() => goTo("production")} onOpenInvoice={setPeekInvoice} onChanged={reloadSnapshot} />}
+          {view === "production" && <ProductionBoard invoices={data.invoices} customers={data.customers} admin={isAdminMember} memberId={data.member.id} openCardId={route.ref} onCardOpened={() => goTo("production")} onOpenInvoice={setPeekInvoice} onChanged={reloadSnapshot} onReady={setReadyPrompt} />}
           {view === "calendar" && <CalendarView invoices={data.invoices} customers={data.customers} onOpenInvoice={(number) => goTo("invoices", number)} onOpenJobOrder={(ref) => goTo("jobOrders", ref)} />}
           {view === "inventory" && <InventoryView admin={data.member.role === "admin"} company={data.organization} printedBy={data.member.name} />}
           {view === "jobOrders" && <JobOrdersView openRef={route.ref} onOpenRef={(ref) => goTo("jobOrders", ref)} admin={data.member.role === "admin"} customers={data.customers} organization={data.organization}
@@ -447,6 +486,7 @@ export default function InvoiceApp({ initialData, initialPath }: { initialData: 
             <button className={secondaryButton} onClick={() => void outputDocument(viewedInvoice, "download")}>Download PDF</button>
             <button className={secondaryButton} onClick={() => void outputDocument(viewedInvoice, "png")}>Download PNG</button>
             {viewedInvoice.status !== "void" && <button disabled={busy} className={secondaryButton} onClick={() => void copyCustomerLink("invoices", viewedInvoice)}>Copy customer link</button>}
+            {viewedInvoice.status !== "void" && <button disabled={busy} className={secondaryButton} onClick={() => void copyReadyMessage(viewedInvoice.id)}>Copy pickup message</button>}
             {!["paid", "void"].includes(viewedInvoice.status) && <button className={secondaryButton} onClick={() => setModal({ kind: "payment", invoiceId: viewedInvoice.id })}>Add payment</button>}
             <button className={secondaryButton} onClick={() => void openHistory(viewedInvoice.id)}>Payment history</button>
             {viewedInvoice.status !== "void" && <button className={secondaryButton} onClick={() => { setPeekInvoice(null); goTo("invoices"); setModal({ kind: "invoice", id: viewedInvoice.id }); }}>Edit invoice</button>}
@@ -482,7 +522,7 @@ export default function InvoiceApp({ initialData, initialPath }: { initialData: 
       {modal?.kind === "invoice" && (
         <Modal title={template ? `Duplicate ${template.number}` : modal.id ? "Edit invoice" : "New invoice"} onClose={() => setModal(null)}>
           <DocumentForm createEntry={createEntry} error={error} key={modal.id || modal.copyId || "new"} kind="invoice" data={data}
-            document={template ? { ...template, id: "", number: "", status: "draft", paidAmount: 0, rewardDiscount: 0, pickupDate: "", orderProgress: "Queued", quoteId: null, invoiceDate: today(), dueDate: dueInThirtyDays() }
+            document={template ? { ...template, id: "", number: "", status: "draft", paidAmount: 0, rewardDiscount: 0, pickupDate: "", pickupBranch: "", orderProgress: "Queued", quoteId: null, invoiceDate: today(), dueDate: dueInThirtyDays() }
               : data.invoices.find((entry) => entry.id === modal.id)}
             sourceLines={invoiceItemsByInvoice.get(modal.id || modal.copyId || "") || []} busy={busy}
             onSave={(payload) => mutate("saveInvoice", payload, createdMessage(payload, modal.id ? "Invoice updated" : "Invoice created"))}
@@ -497,7 +537,10 @@ export default function InvoiceApp({ initialData, initialPath }: { initialData: 
       {modal?.kind === "payment" ? <Modal title="Record payment" onClose={() => setModal(null)}><PaymentForm invoice={data.invoices.find((entry) => entry.id === modal.invoiceId)!} customer={customerById.get(data.invoices.find((entry) => entry.id === modal.invoiceId)?.customerId || "")} busy={busy} onSave={(payload) => mutate("recordPayment", payload, "Payment recorded")} /></Modal> : null}
       {modal?.kind === "expense" ? <Modal title={modal.id ? "Edit expense" : "New expense"} onClose={() => setModal(null)}><ExpenseForm expense={data.expenses.find((entry) => entry.id === modal.id)} categories={data.expenseCategories} busy={busy} error={error}
         createCategory={(name) => new Promise<string | null>((resolve) => { void mutate("saveExpenseCategory", { name }, "Category created", (_snapshot, id) => resolve(id)).then((saved) => { if (!saved) resolve(null); }); })} onSave={(payload) => mutate("saveExpense", payload, modal.id ? "Expense updated" : "Expense recorded")} /></Modal> : null}
-      {modal?.kind === "user" ? <Modal title={modal.id ? "Edit user" : "Add team member"} onClose={() => setModal(null)}><UserForm user={data.users.find((entry) => entry.id === modal.id)} busy={busy} onSave={(payload) => mutate("saveUser", payload, modal.id ? "User updated" : "Team member added")} /></Modal> : null}
+      {readyText && <Modal title="Pickup message" onClose={() => setReadyText(null)}><div className="space-y-3"><p className="text-sm text-slate-600">Copying was blocked by the browser. Select the message and copy it.</p>
+        <textarea readOnly rows={9} className={inputClass} value={readyText} onFocus={event => event.currentTarget.select()} />
+        <div className="flex justify-end"><button className={primaryButton} onClick={() => void copyText(readyText).then(ok => { if (ok) { setReadyText(null); setNotice("Pickup message copied."); window.setTimeout(() => setNotice(null), 3200); } })}>Copy</button></div></div></Modal>}
+      {modal?.kind === "user" ? <Modal title={modal.id ? "Edit user" : "Add team member"} onClose={() => setModal(null)}><UserForm branches={data.branches} user={data.users.find((entry) => entry.id === modal.id)} busy={busy} onSave={(payload) => mutate("saveUser", payload, modal.id ? "User updated" : "Team member added")} /></Modal> : null}
     </div>
   );
 }
@@ -596,8 +639,15 @@ function Dashboard({ data, period, setPeriod, setView, onFocus, onNewOrder, onNe
   const staffCash = isAdmin ? data.users.filter(user => user.role !== "admin").map(user => {
     const received = data.payments.filter(p => p.createdBy === user.id && handCash(p)).reduce((sum, p) => sum + p.amount, 0);
     const spent = data.expenses.filter(e => e.createdBy === user.id).reduce((sum, e) => sum + e.amount, 0);
-    return { id: user.id, name: user.name, inactive: user.status !== "active", received, spent, onHand: received - spent };
+    return { id: user.id, name: user.name, branchId: user.branchId ?? "", inactive: user.status !== "active", received, spent, onHand: received - spent };
   }).filter(row => !row.inactive || row.onHand !== 0) : [];
+  // Staff cash grouped by the branch each person works at; anyone without a branch is listed last.
+  const branchCash = [...data.branches.map(branch => ({ id: branch.id, name: branch.name })), { id: "", name: "No branch" }]
+    .map(branch => {
+      const rows = staffCash.filter(row => row.branchId === branch.id || (!branch.id && !data.branches.some(b => b.id === row.branchId)));
+      return { ...branch, rows, received: rows.reduce((sum, row) => sum + row.received, 0), spent: rows.reduce((sum, row) => sum + row.spent, 0), onHand: rows.reduce((sum, row) => sum + row.onHand, 0) };
+    })
+    .filter(branch => branch.rows.length);
   const cards = [
     { label: isAdmin ? "Sales" : "Cash on hand", value: isAdmin ? sales : cashOnHand, periodLabel: isAdmin ? period : "All time", note: isAdmin ? "Issued invoices" : "Your cash receipts minus expenses", amountColor: "text-slate-900", color: "text-brand-strong bg-brand-tint", icon: CircleDollarSign },
     { label: "Receipts", value: receipts, note: "Payments received", amountColor: "text-sky-700", color: "text-sky-700 bg-sky-50", icon: ReceiptText },
@@ -680,16 +730,23 @@ function Dashboard({ data, period, setPeriod, setView, onFocus, onNewOrder, onNe
     </section>
     {isAdmin && staffCash.length > 0 && <section className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-brand/12">
       <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-100 px-5 py-3">
-        <h2 className="font-bold text-slate-900">Staff cash on hand</h2>
+        <h2 className="font-bold text-slate-900">Cash on hand by branch</h2>
         <p className="text-xs text-slate-400">Cash payments recorded minus expenses · All time</p>
       </div>
-      <ul className="divide-y divide-slate-100">{staffCash.map(row => <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 text-sm">
-        <span className="min-w-0"><strong className="block truncate text-slate-800">{row.name}{row.inactive && <span className="ml-2 text-xs font-medium text-slate-400">Inactive</span>}</strong>
-          <span className="text-xs text-slate-500">Cash received {money(row.received)} · Expenses {money(row.spent)}</span></span>
-        <strong className={`tabular-nums ${row.onHand < 0 ? "text-rose-700" : "text-slate-900"}`}>{money(row.onHand)}</strong>
-      </li>)}</ul>
-      {staffCash.length > 1 && <div className="flex justify-between border-t border-slate-100 bg-slate-50 px-5 py-3 text-sm font-bold text-slate-900">
-        <span>Total</span><span className="tabular-nums">{money(staffCash.reduce((sum, row) => sum + row.onHand, 0))}</span>
+      {branchCash.map(branch => <div key={branch.id || "none"} className="border-b border-slate-100 last:border-b-0">
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-brand-tint/60 px-5 py-3">
+          <span className="min-w-0"><strong className="block text-sm font-bold uppercase tracking-wide text-brand-strong">{branch.name}</strong>
+            <span className="text-xs text-slate-500">Cash received {money(branch.received)} · Expenses {money(branch.spent)}</span></span>
+          <strong className={`text-lg tabular-nums ${branch.onHand < 0 ? "text-rose-700" : "text-slate-900"}`}>{money(branch.onHand)}</strong>
+        </div>
+        <ul className="divide-y divide-slate-100">{branch.rows.map(row => <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 pl-8 pr-5 text-sm">
+          <span className="min-w-0"><strong className="block truncate text-slate-700">{row.name}{row.inactive && <span className="ml-2 text-xs font-medium text-slate-400">Inactive</span>}</strong>
+            <span className="text-xs text-slate-500">Cash received {money(row.received)} · Expenses {money(row.spent)}</span></span>
+          <span className={`tabular-nums ${row.onHand < 0 ? "text-rose-700" : "text-slate-600"}`}>{money(row.onHand)}</span>
+        </li>)}</ul>
+      </div>)}
+      {branchCash.length > 1 && <div className="flex justify-between border-t border-slate-200 bg-slate-50 px-5 py-3 text-sm font-bold text-slate-900">
+        <span>All branches</span><span className="tabular-nums">{money(staffCash.reduce((sum, row) => sum + row.onHand, 0))}</span>
       </div>}
     </section>}
     <section>
@@ -847,7 +904,16 @@ function knownColumns(value: unknown) {
   return columns.length ? columns : undefined;
 }
 
-function InvoicesView({ onView, onCopyLink, focus, onClearFocus, savedColumns, archived, admin, busy, onArchive, onStage, onMarkSent, onDuplicate, onHistory, invoices, customers, onAdd, onEdit, onDelete, onVoid, onPayment, onPrint, onDownload }: {
+// Column lists saved before "Pickup location" existed get it added after the pickup date.
+function withPickupLocation(columns: InvoiceColumn[] | null) {
+  if (!columns || columns.includes("pickupBranch")) return columns;
+  const at = columns.indexOf("pickupDate");
+  return at < 0 ? [...columns, "pickupBranch" as const] : [...columns.slice(0, at + 1), "pickupBranch" as const, ...columns.slice(at + 1)];
+}
+
+function InvoicesView({ branches, onReadyMessage, onView, onCopyLink, focus, onClearFocus, savedColumns, archived, admin, busy, onArchive, onStage, onMarkSent, onDuplicate, onHistory, invoices, customers, onAdd, onEdit, onDelete, onVoid, onPayment, onPrint, onDownload }: {
+  branches: string[];
+  onReadyMessage: (id: string) => void;
   onView: (number: string) => void;
   onCopyLink: (invoice: Invoice) => Promise<boolean>;
   focus: { label: string; ids: string[] } | null; onClearFocus: () => void;
@@ -858,8 +924,9 @@ function InvoicesView({ onView, onCopyLink, focus, onClearFocus, savedColumns, a
   onMarkSent: (id: string) => void; onDuplicate: (id: string) => void; onHistory: (id: string) => void; invoices: Invoice[]; customers: Map<string, Customer>; onAdd: () => void; onEdit: (id: string) => void; onDelete: (id: string) => void; onVoid: (id: string) => void; onPayment: (id: string) => void; onPrint: (id: string) => void; onDownload: (id: string, format?: "pdf" | "png") => void }) {
   // Columns and sorting are remembered in this browser only. Columns saved to the account earlier are the
   // starting point until they are changed here. Columns that no longer exist are ignored.
-  const [localColumns, setLocalColumns] = useLocalSetting<InvoiceColumn[] | null>("teknolikha.invoices.columns", null, knownColumns);
-  const known = (localColumns ?? savedColumns)?.filter(key => allInvoiceColumns.includes(key));
+  const [olderColumns] = useLocalSetting<InvoiceColumn[] | null>("teknolikha.invoices.columns", null, knownColumns);
+  const [localColumns, setLocalColumns] = useLocalSetting<InvoiceColumn[] | null>("teknolikha.invoices.columns.v2", null, knownColumns);
+  const known = (localColumns ?? withPickupLocation(olderColumns ?? savedColumns))?.filter(key => allInvoiceColumns.includes(key));
   const selected = validInvoiceColumns(known) ? known : allInvoiceColumns;
   const visibleColumns = invoiceColumns.filter(([key]) => selected.includes(key));
   const [draftColumns, setDraftColumns] = useState<InvoiceColumn[] | null>(null);
@@ -870,6 +937,9 @@ function InvoicesView({ onView, onCopyLink, focus, onClearFocus, savedColumns, a
   const [search, setSearch] = useState("");
   const [scope, setScope] = useState("active");
   const [stage, setStage] = useState("");
+  // "" = every location, "none" = invoices with no pickup location set.
+  const [location, setLocation] = useState("");
+  const locations = [...new Set([...branches, ...invoices.map(invoice => invoice.pickupBranch).filter(Boolean)])].sort();
   const years = [...new Set([...archived, ...invoices.map(i => Number(i.invoiceDate.slice(0, 4)))])].sort((a,b) => b-a);
   const selectedYear = Number(scope);
   const isArchived = archived.includes(selectedYear);
@@ -881,6 +951,7 @@ function InvoicesView({ onView, onCopyLink, focus, onClearFocus, savedColumns, a
     (!focus || focus.ids.includes(invoice.id)) &&
     (scope === "all" || (scope === "active" ? isActiveOrder(invoice, archived) : invoice.invoiceDate.slice(0, 4) === scope)) &&
     (!stage || (invoice.status !== "void" && stage === invoice.orderProgress)) &&
+    (!location || (location === "none" ? !invoice.pickupBranch : invoice.pickupBranch === location)) &&
     (filter === "all" || (filter === "unpaid" ? invoice.status !== "void" && balanceOf(invoice) > 0 : invoice.status === filter)) &&
     (!term || nameOf(invoice).toLocaleLowerCase().includes(term) || invoice.number.toLocaleLowerCase().includes(term)));
   function sortValue(invoice: Invoice) {
@@ -908,6 +979,9 @@ function InvoicesView({ onView, onCopyLink, focus, onClearFocus, savedColumns, a
     <label className="text-xs font-semibold">Order progress<select className={stage ? `mt-1.5 block rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-semibold ${orderStageColor(stage)}` : inputClass} value={stage} onChange={e => setStage(e.target.value)}>
       <option value="" className="bg-white text-slate-900">All stages</option>{["Untracked", ...orderStages].map(value => <option key={value} className={orderStageColor(value)}>{value}</option>)}
     </select></label>
+    {locations.length > 0 && <label className="text-xs font-semibold">Pickup location<select className={inputClass} value={location} onChange={e => setLocation(e.target.value)}>
+      <option value="">All locations</option>{locations.map(name => <option key={name} value={name}>{name}</option>)}<option value="none">Not set</option>
+    </select></label>}
     <select aria-label="Filter invoices by status" value={filter}
       className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-800 focus-visible:outline-2"
       onChange={(event) => setFilter(event.target.value)}>
@@ -970,6 +1044,7 @@ function InvoicesView({ onView, onCopyLink, focus, onClearFocus, savedColumns, a
           </select>
         </td>}
         {selected.includes("pickupDate") && <td className="whitespace-nowrap px-3">{invoice.pickupDate ? displayDate(invoice.pickupDate) : "—"}</td>}
+        {selected.includes("pickupBranch") && <td className="whitespace-nowrap px-3 text-xs font-semibold text-slate-600">{invoice.pickupBranch || "—"}</td>}
         {selected.includes("dueDate") && <td data-label="Due date" className="whitespace-nowrap px-3">{displayDate(invoice.dueDate)}</td>}
         {selected.includes("total") && <td data-label="Invoice amount" className="whitespace-nowrap px-3 text-right tabular-nums">{money(invoice.total)}</td>}
         {selected.includes("balance") && <td data-label="Balance" className="whitespace-nowrap px-3 text-right font-semibold tabular-nums">{money(balanceOf(invoice))}</td>}
@@ -985,6 +1060,7 @@ function InvoicesView({ onView, onCopyLink, focus, onClearFocus, savedColumns, a
               {invoice.status === "draft" && <DropdownMenu.Item className={menuItem} onSelect={() => onMarkSent(invoice.id)}>Mark as sent</DropdownMenu.Item>}
               {canPay && <DropdownMenu.Item className={menuItem} onSelect={() => onPayment(invoice.id)}>Add payment</DropdownMenu.Item>}
               <DropdownMenu.Item className={menuItem} onSelect={() => onHistory(invoice.id)}>Payment history</DropdownMenu.Item>
+              {invoice.status !== "void" && <DropdownMenu.Item className={menuItem} onSelect={() => onReadyMessage(invoice.id)}>Copy pickup message</DropdownMenu.Item>}
               <DropdownMenu.Separator className="my-1 h-px bg-slate-200" />
               <DropdownMenu.Item className={menuItem} onSelect={() => onPrint(invoice.id)}>Print invoice</DropdownMenu.Item>
               <DropdownMenu.Item className={menuItem} onSelect={() => onDownload(invoice.id)}>Download PDF</DropdownMenu.Item>
@@ -1054,7 +1130,7 @@ function SettingsView({ onSaveTemplate, passwordError, data, busy, onChangePassw
   return <div className="space-y-4"><div className="flex flex-wrap gap-1">{tabs.map(name => <button key={name} type="button" aria-pressed={tab === name} onClick={() => setTab(name)} className={tab === name ? primaryButton : secondaryButton}>{name}</button>)}</div>
   <div className="max-w-4xl"><section className={show("Business") + " rounded-2xl bg-white p-5 shadow-sm ring-1 ring-brand/12 sm:p-6"}><div className="mb-6"><h2 className="font-bold text-slate-900">Organization profile</h2><p className="mt-1 text-sm text-slate-500">These details appear on every printable quote and invoice.</p></div><form onSubmit={(event) => { event.preventDefault(); if (isAdmin) onSaveOrganization(organization); }}><fieldset disabled={!isAdmin} className="space-y-4"><div className="flex items-center gap-3 rounded-xl bg-slate-50 p-3"><div className="flex h-12 w-12 items-center justify-center rounded-xl bg-white ring-1 ring-slate-200"><img src={organization.logoUrl || "/teknolikha-logo.svg"} alt="Organization logo" className="h-8 w-8 object-contain" /></div><span className="text-sm font-semibold text-slate-700">{data.organization.name}</span></div><div className="grid gap-4 sm:grid-cols-2"><Field label="Organization name"><input required className={inputClass} value={organization.name} onChange={(event) => setOrganization({ ...organization, name: event.target.value })} /></Field><Field label="BIR TIN" optional><input className={inputClass} value={organization.tin} onChange={(event) => setOrganization({ ...organization, tin: event.target.value })} /></Field></div><Field label="Business address" optional><textarea className={inputClass} rows={2} value={organization.address} onChange={(event) => setOrganization({ ...organization, address: event.target.value })} /></Field><div className="grid gap-4 sm:grid-cols-2"><Field label="Email" optional><input type="email" className={inputClass} value={organization.email} onChange={(event) => setOrganization({ ...organization, email: event.target.value })} /></Field><Field label="Phone" optional><input className={inputClass} value={organization.phone} onChange={(event) => setOrganization({ ...organization, phone: event.target.value })} /></Field></div><div className="grid gap-4 sm:grid-cols-2"><Field label="Invoice prefix"><input className={inputClass} value={organization.invoicePrefix} onChange={(event) => setOrganization({ ...organization, invoicePrefix: event.target.value })} /></Field><Field label="Quote prefix"><input className={inputClass} value={organization.quotePrefix} onChange={(event) => setOrganization({ ...organization, quotePrefix: event.target.value })} /></Field></div><Field label="Payment instructions" optional><textarea className={inputClass} rows={3} value={organization.paymentInstructions} onChange={(event) => setOrganization({ ...organization, paymentInstructions: event.target.value })} placeholder="Bank transfer or payment details" /></Field><GcashSettings value={organization} onChange={(patch) => setOrganization({ ...organization, ...patch })} />{isAdmin && <button disabled={busy} className={primaryButton}>Save organization profile</button>}</fieldset></form></section>
     <div className={show("Appearance")}><AppearanceSettings /></div>
-    <div className={show("My account")}><PasswordSettings error={passwordError} busy={busy} onSave={onChangePassword} /></div>{isAdmin && <section className={show("Team") + " rounded-2xl bg-white p-5 shadow-sm ring-1 ring-brand/12 sm:p-6"}><div className="flex items-start justify-between gap-4"><div><h2 className="font-bold text-slate-900">Team access</h2><p className="mt-1 text-sm text-slate-500">Invite staff by email. Their account activates when they sign in.</p></div><button onClick={onUser} className={primaryButton}><UserPlus size={16} /> Add user</button></div><div className="mt-5 divide-y divide-slate-100">{data.users.map((user) => <div key={user.id} className="flex items-center gap-3 py-3"><div className="flex h-9 w-9 items-center justify-center rounded-full bg-brand-tint text-sm font-bold text-brand-strong">{user.name.slice(0, 1).toUpperCase()}</div><div className="min-w-0 flex-1"><p className="truncate text-sm font-bold text-slate-800">{user.name}</p><p className="truncate text-xs text-slate-400">{user.email}</p></div><span className={`hidden rounded-full px-2 py-1 text-[10px] font-bold capitalize sm:block ${user.status === "active" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>{user.status}</span><button onClick={() => onUpdateUser(user.id)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-brand-strong" aria-label={`Edit ${user.name}`}><Pencil size={16} /></button></div>)}</div></section>}
+    <div className={show("My account")}><PasswordSettings error={passwordError} busy={busy} onSave={onChangePassword} /></div>{isAdmin && <section className={show("Team") + " rounded-2xl bg-white p-5 shadow-sm ring-1 ring-brand/12 sm:p-6"}><div className="flex items-start justify-between gap-4"><div><h2 className="font-bold text-slate-900">Team access</h2><p className="mt-1 text-sm text-slate-500">Invite staff by email. Their account activates when they sign in.</p></div><button onClick={onUser} className={primaryButton}><UserPlus size={16} /> Add user</button></div><div className="mt-5 divide-y divide-slate-100">{data.users.map((user) => <div key={user.id} className="flex items-center gap-3 py-3"><div className="flex h-9 w-9 items-center justify-center rounded-full bg-brand-tint text-sm font-bold text-brand-strong">{user.name.slice(0, 1).toUpperCase()}</div><div className="min-w-0 flex-1"><p className="truncate text-sm font-bold text-slate-800">{user.name}</p><p className="truncate text-xs text-slate-400">{user.email}</p></div>{user.branchId && <span className="rounded-full bg-brand-tint px-2 py-1 text-[10px] font-bold text-brand-strong">{data.branches.find(branch => branch.id === user.branchId)?.name ?? "—"}</span>}<span className={`hidden rounded-full px-2 py-1 text-[10px] font-bold capitalize sm:block ${user.status === "active" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>{user.status}</span><button onClick={() => onUpdateUser(user.id)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-brand-strong" aria-label={`Edit ${user.name}`}><Pencil size={16} /></button></div>)}</div></section>}
       <section className={show("Categories") + " rounded-2xl bg-white p-5 shadow-sm ring-1 ring-brand/12 sm:p-6"}><h2 className="font-bold text-slate-900">Expense categories</h2><p className="mt-1 text-sm text-slate-500">Create the labels you use to organize business costs.</p><form onSubmit={(event) => { event.preventDefault(); if (category.trim()) { onSaveCategory({ name: category }); setCategory(""); } }} className="mt-4 flex gap-2"><input className={inputClass.replace("mt-1.5 ", "mt-0 ")} value={category} onChange={(event) => setCategory(event.target.value)} aria-label="New expense category" placeholder="e.g. Internet" /><button disabled={busy} aria-label="Add expense category" className={primaryButton}><Plus size={17} /></button></form><div className="mt-4 flex flex-wrap gap-2">{data.expenseCategories.map((entry) => <span key={entry.id} className="inline-flex items-center gap-1 rounded-full bg-slate-100 py-1 pl-2.5 pr-1 text-xs font-semibold text-slate-600">{entry.name}{isAdmin && <button onClick={() => { if (window.confirm(`Delete ${entry.name}?`)) onDeleteCategory(entry.id); }} className="rounded-full p-1 text-slate-400 hover:bg-white hover:text-rose-600" aria-label={`Delete ${entry.name}`}><X size={12} /></button>}</span>)}</div></section>{isAdmin && <div className={show("PDF templates")}><PdfTemplateSettings organization={data.organization} busy={busy} admin={isAdmin} onSave={onSaveTemplate} /></div>}</div></div>;
 }
 
@@ -1224,6 +1300,8 @@ function DocumentForm({ createEntry, error, kind, document, data, sourceLines, b
     status: creatingInvoice ? "sent" : document?.status || "draft",
     orderSource: invoice?.orderSource || "Unspecified",
     pickupDate: invoice?.pickupDate || "",
+    // New invoices start at the creator's own branch.
+    pickupBranch: invoice?.id ? invoice.pickupBranch || "" : invoice?.pickupBranch || data.branches.find(branch => branch.id === data.member.branchId)?.name || "",
     quoteId: !isQuote ? invoice?.quoteId || "" : "",
     discountType: initialDiscountType,
     discountValue: initialDiscountValue,
@@ -1285,6 +1363,9 @@ function DocumentForm({ createEntry, error, kind, document, data, sourceLines, b
     </> : <>
     <div className="grid items-start gap-4 sm:grid-cols-2">
       <Field label="Scheduled pickup" optional><input className={inputClass} type="date" value={form.pickupDate} onChange={e => setForm({ ...form, pickupDate: e.target.value })} /></Field>
+      {data.branches.length > 0 && <Field label="Pickup at"><select className={inputClass} value={form.pickupBranch} onChange={e => setForm({ ...form, pickupBranch: e.target.value })}>
+        <option value="">Not set</option>{data.branches.map(branch => <option key={branch.id} value={branch.name}>{branch.name}</option>)}
+        {form.pickupBranch && !data.branches.some(branch => branch.name === form.pickupBranch) && <option value={form.pickupBranch}>{form.pickupBranch}</option>}</select></Field>}
       {creatingInvoice && <Field label="Down payment (PHP)" optional><input type="number" min="0" max={totals.total / 100} step="0.01" placeholder="0.00" value={deposit.amount} className={inputClass} onChange={(event) => setDeposit({ ...deposit, amount: event.target.value })} /></Field>}
     </div>
     {creatingInvoice && Number(deposit.amount) > 0 && <div className="grid gap-3 sm:grid-cols-3">
@@ -1372,9 +1453,15 @@ function ExpenseForm({ expense, categories, busy, error, createCategory, onSave 
   </>;
 }
 
-function UserForm({ user, busy, onSave }: { user?: AppSnapshot["users"][number]; busy: boolean; onSave: (payload: Record<string, unknown>) => void }) {
-  const [form, setForm] = useState({ id: user?.id || "", name: user?.name || "", email: user?.email || "", role: user?.role || "staff", status: user?.status || "active", password: "" });
-  return <form onSubmit={(event) => { event.preventDefault(); onSave(form); }} className="space-y-4"><p className="rounded-xl bg-sky-50 p-3 text-sm leading-6 text-sky-800">Each team member signs in with their email address and a password you set. Share a new user&apos;s temporary password securely; they can be given a replacement password later in this form.</p><div className="grid gap-4 sm:grid-cols-2"><Field label="Name"><input autoFocus required className={inputClass} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} /></Field><Field label="Email"><input required disabled={Boolean(user)} type="email" className={`${inputClass} disabled:bg-slate-50 disabled:text-slate-400`} value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} /></Field></div><Field label={user ? "Replacement password" : "Temporary password"} optional={Boolean(user)}><input required={!user} minLength={8} autoComplete="new-password" type="password" className={inputClass} value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} placeholder={user ? "Leave blank to keep the current password" : "At least 8 characters"} /></Field><div className="grid gap-4 sm:grid-cols-2"><Field label="Role"><select className={inputClass} value={form.role} onChange={(event) => setForm({ ...form, role: event.target.value })}><option value="staff">Staff</option><option value="admin">Admin</option></select></Field><Field label="Status"><select className={inputClass} value={form.status} onChange={(event) => setForm({ ...form, status: event.target.value })}><option value="active">Active</option><option value="inactive">Inactive</option></select></Field></div><div className="rounded-xl bg-slate-50 p-3 text-xs leading-5 text-slate-500"><strong className="text-slate-700">Staff:</strong> manage customers, items, quotes, invoices, payments, and expenses, and add expense categories. <strong className="text-slate-700">Admin:</strong> also manages organization settings and team access.</div><div className="flex justify-end border-t border-slate-100 pt-5"><button disabled={busy} className={primaryButton}>{busy ? "Saving…" : user ? "Save user" : "Add team member"}</button></div></form>;
+const NEW_BRANCH = "__new";
+function UserForm({ user, branches, busy, onSave }: { user?: AppSnapshot["users"][number]; branches: AppSnapshot["branches"]; busy: boolean; onSave: (payload: Record<string, unknown>) => void }) {
+  const [form, setForm] = useState({ id: user?.id || "", name: user?.name || "", email: user?.email || "", role: user?.role || "staff", status: user?.status || "active", password: "",
+    branchId: user?.branchId || branches[0]?.id || NEW_BRANCH, newBranch: "" });
+  const branchField = <div className="grid gap-4 sm:grid-cols-2"><Field label="Branch"><select required className={inputClass} value={form.branchId} onChange={(event) => setForm({ ...form, branchId: event.target.value })}>
+    {branches.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}<option value={NEW_BRANCH}>+ New branch</option></select></Field>
+    {form.branchId === NEW_BRANCH && <Field label="New branch name"><input required className={inputClass} value={form.newBranch} placeholder="e.g. TALISAY" onChange={(event) => setForm({ ...form, newBranch: event.target.value })} /></Field>}</div>;
+  const payload = () => ({ ...form, branchId: form.branchId === NEW_BRANCH ? "" : form.branchId, newBranch: form.branchId === NEW_BRANCH ? form.newBranch : "" });
+  return <form onSubmit={(event) => { event.preventDefault(); onSave(payload()); }} className="space-y-4"><p className="rounded-xl bg-sky-50 p-3 text-sm leading-6 text-sky-800">Each team member signs in with their email address and a password you set. Share a new user&apos;s temporary password securely; they can be given a replacement password later in this form.</p><div className="grid gap-4 sm:grid-cols-2"><Field label="Name"><input autoFocus required className={inputClass} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} /></Field><Field label="Email"><input required disabled={Boolean(user)} type="email" className={`${inputClass} disabled:bg-slate-50 disabled:text-slate-400`} value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} /></Field></div><Field label={user ? "Replacement password" : "Temporary password"} optional={Boolean(user)}><input required={!user} minLength={8} autoComplete="new-password" type="password" className={inputClass} value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} placeholder={user ? "Leave blank to keep the current password" : "At least 8 characters"} /></Field><div className="grid gap-4 sm:grid-cols-2"><Field label="Role"><select className={inputClass} value={form.role} onChange={(event) => setForm({ ...form, role: event.target.value })}><option value="staff">Staff</option><option value="admin">Admin</option></select></Field><Field label="Status"><select className={inputClass} value={form.status} onChange={(event) => setForm({ ...form, status: event.target.value })}><option value="active">Active</option><option value="inactive">Inactive</option></select></Field></div>{branchField}<div className="rounded-xl bg-slate-50 p-3 text-xs leading-5 text-slate-500"><strong className="text-slate-700">Staff:</strong> manage customers, items, quotes, invoices, payments, and expenses, and add expense categories. <strong className="text-slate-700">Admin:</strong> also manages organization settings and team access.</div><div className="flex justify-end border-t border-slate-100 pt-5"><button disabled={busy} className={primaryButton}>{busy ? "Saving…" : user ? "Save user" : "Add team member"}</button></div></form>;
 }
 
 // A–Z by name, ignoring case; numbers in names sort by value (size 2 before size 10).
