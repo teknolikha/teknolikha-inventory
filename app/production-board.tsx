@@ -1,15 +1,17 @@
 "use client";
 
 import { useEffect, useMemo, useState, type DragEvent } from "react";
-import { CalendarClock, ChevronLeft, ChevronRight, CircleCheck, ClipboardList, Eye, FileText, Image as ImageIcon, Pencil, Plus, Search, Trash2, UserRound } from "lucide-react";
+import { CalendarClock, ChevronLeft, ChevronRight, CircleCheck, ClipboardList, Eye, FileText, Image as ImageIcon, Pencil, Plus, Printer, Search, Trash2, UserRound } from "lucide-react";
 import type { AppSnapshot } from "../lib/invoice-data";
 import { orderStages } from "../lib/orders";
 import { EntryPopup } from "./entry-popup";
-import { RichTextEditor, RichTextView, firstPicture, markdownPreview, pictureCount } from "./rich-text-editor";
+import { RichTextEditor, RichTextView, firstPicture, markdownPreview, markdownToHtml, pictureCount } from "./rich-text-editor";
 import { OrderTable, SizeSummary } from "./job-order-table";
 import { jobOrderReference, jobOrderStatusLabel, type JobOrderStatus } from "../lib/job-orders";
 import { displayDate } from "../lib/document-format";
 import { pieceUnit, totalQuantity, unpackDescription } from "../lib/document-lines";
+import type { PrintCompany } from "./inventory-print";
+import { printProductionCard } from "./production-print";
 import { useLocalSetting } from "../lib/local-setting";
 
 // Production Board: one card per order, moved Queued → Ready → Production → Ready for pickup → Done.
@@ -74,7 +76,10 @@ function InvoiceItemsTable({ lines, itemName }: { lines: InvoiceLine[]; itemName
   </div>;
 }
 
-export function ProductionBoard({ invoices, invoiceItems, itemName, customers, admin, memberId, openCardId, onCardOpened, onOpenInvoice, onChanged, onReady }: {
+export function ProductionBoard({ company, memberName, invoices, invoiceItems, itemName, customers, admin, memberId, openCardId, onCardOpened, onOpenInvoice, onChanged, onReady }: {
+  // For the printed card's header and "Handed over by".
+  company: PrintCompany;
+  memberName: string;
   invoices: AppSnapshot["invoices"];
   // Invoice lines by invoice id, and the catalog name of an item.
   invoiceItems: Map<string, InvoiceLine[]>;
@@ -210,6 +215,27 @@ export function ProductionBoard({ invoices, invoiceItems, itemName, customers, a
     setDraft({ id: card.id, customerId: card.customerId, invoiceId: card.invoiceId ?? "", jobOrderId: card.jobOrderId ?? "", assignedTo: card.assignedTo ?? "", details: card.details, stage: card.stage });
   }
 
+  function printCard(card: Card) {
+    const invoice = card.invoiceId ? invoiceById.get(card.invoiceId) : undefined;
+    const order = card.jobOrderId ? orderById.get(card.jobOrderId) : undefined;
+    const lines = invoice ? [...(invoiceItems.get(invoice.id) ?? [])].sort((a, b) => a.sortOrder - b.sortOrder) : [];
+    const pickup = String(invoice?.pickupDate ?? "") || order?.pickupDate || "";
+    const opened = printProductionCard({
+      customer: nameOf(card), column: COLUMNS.find(entry => entry.stage === card.stage)?.label ?? card.stage,
+      assignee: (card.assignedTo && personById.get(card.assignedTo)?.name) || "",
+      invoice: invoice?.number ?? "", jobOrder: order ? jobOrderReference(order) : "", subject: invoice?.subject || order?.subject || "",
+      pickup: pickup ? displayDate(pickup) : "", pickupAt: invoice?.pickupBranch ?? "",
+      items: lines.map(line => {
+        const { itemName: name, description } = unpackDescription(line, itemName(line.itemId));
+        return { name, description, quantity: `${line.quantity} ${pieceUnit(line.unit, line.quantity)}` };
+      }),
+      totalItems: totalQuantity(lines), descriptionHtml: markdownToHtml(card.details),
+      order: order ? { columns: order.columns, rows: order.rows, notes: order.notes } : null,
+    }, company, memberName);
+    setError(opened ? "" : "Allow pop-ups for this site to print.");
+    if (!opened) setViewingCard(null);
+  }
+
   function drop(event: DragEvent, stage: Stage) {
     event.preventDefault();
     const card = cards?.find(entry => entry.id === event.dataTransfer.getData("text/plain"));
@@ -310,6 +336,7 @@ export function ProductionBoard({ invoices, invoiceItems, itemName, customers, a
                   <div className="mt-2.5 flex flex-wrap gap-1.5">
                     <button type="button" onClick={() => setViewingCard(card)} className={viewButton + " text-brand-strong ring-brand/25 hover:bg-brand-tint"}><Eye size={13} /> View card</button>
                     {order && <button type="button" onClick={() => setViewingOrder(order)} className={viewButton + " text-emerald-800 ring-emerald-200 hover:bg-emerald-50"}><ClipboardList size={13} /> Job order</button>}
+                    <button type="button" onClick={() => printCard(card)} aria-label={`Print ${nameOf(card)} card`} className={viewButton + " text-slate-600 ring-slate-200 hover:bg-slate-50"}><Printer size={13} /> Print</button>
                   </div>
                   <div className="mt-2.5 flex items-center gap-2">
                     <span className="min-w-0 truncate text-[11px] text-slate-400">{shortDate(card.createdAt)}{invoice ? "" : order ? "" : " · No invoice"}</span>
@@ -361,6 +388,7 @@ export function ProductionBoard({ invoices, invoiceItems, itemName, customers, a
           <div className="flex flex-wrap items-center justify-end gap-2">
             {invoice && <button type="button" className={secondaryButton + " mr-auto"} onClick={() => { setViewingCard(null); onOpenInvoice(invoice.number); }}><FileText size={15} /> View invoice</button>}
             {order && <button type="button" className={secondaryButton + (invoice ? "" : " mr-auto")} onClick={() => setViewingOrder(order)}><ClipboardList size={15} /> View job order</button>}
+            <button type="button" className={secondaryButton} onClick={() => printCard(card)}><Printer size={15} /> Print</button>
             <button type="button" className={secondaryButton} onClick={() => setViewingCard(null)}>Close</button>
             <button type="button" className={primaryButton} onClick={() => { setViewingCard(null); openCard(card); }}><Pencil size={15} /> Edit card</button>
           </div>

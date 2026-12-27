@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
+import { Editor, EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Image from "@tiptap/extension-image";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
@@ -196,6 +196,20 @@ export function RichTextView({ value }: { value: string }) {
     editorProps: { attributes: { class: "rich-text outline-none" } },
   }, [value]);
   return <EditorContent editor={editor} className="break-words text-sm text-slate-800" />;
+}
+
+// The description as HTML for printing. The editor only outputs what its extensions allow, so it is safe to insert.
+export function markdownToHtml(markdown: string) {
+  if (!markdown.trim()) return "";
+  const editor = new Editor({
+    element: null,
+    extensions: [StarterKit, Image.configure({ allowBase64: false }), TaskList, TaskItem.configure({ nested: true }), Markdown],
+    content: markdown,
+    contentType: "markdown",
+  });
+  const html = editor.getHTML();
+  editor.destroy();
+  return html;
 }
 
 export function markdownPreview(markdown: string) {
