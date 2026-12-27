@@ -410,3 +410,26 @@ export const branches = pgTable("branches", {
   name: text("name").notNull(),
   createdAt,
 }, table => [uniqueIndex("branches_name_unique").on(table.organizationId, table.name)]);
+
+// Weekly cash closing: one per branch and week (named by its Saturday), with what each staff member handed over.
+export const weeklyClosings = pgTable("weekly_closings", {
+  id: text("id").primaryKey(),
+  organizationId: text("organization_id").notNull(),
+  branchId: text("branch_id").notNull(),
+  weekEnd: text("week_end").notNull(),
+  note: text("note").notNull().default(""),
+  closedBy: text("closed_by").notNull(),
+  createdAt,
+}, table => [uniqueIndex("weekly_closings_week_unique").on(table.organizationId, table.branchId, table.weekEnd)]);
+
+// The figures as they were when recorded, in centavos. Handed-over cash comes off the person's cash on hand.
+export const weeklyClosingLines = pgTable("weekly_closing_lines", {
+  closingId: text("closing_id").notNull().references(() => weeklyClosings.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull(),
+  userName: text("user_name").notNull(),
+  opening: integer("opening").notNull(),
+  cashReceived: integer("cash_received").notNull(),
+  otherReceived: integer("other_received").notNull(),
+  expenses: integer("expenses").notNull(),
+  handedOver: integer("handed_over").notNull(),
+}, table => [primaryKey({ name: "weekly_closing_lines_pk", columns: [table.closingId, table.userId] })]);

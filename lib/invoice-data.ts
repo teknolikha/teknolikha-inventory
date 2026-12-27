@@ -7,6 +7,7 @@ import {
   expenseCategories,
   expenses,
   invoiceItems,
+  weeklyClosingLines,
   invoices,
   items,
   organizations,
@@ -55,6 +56,8 @@ export type AppSnapshot = {
   expenses: (typeof expenses.$inferSelect)[];
   users: Omit<AppMember, "invoiceColumns">[];
   branches: { id: string; name: string }[];
+  // Cash handed over in weekly closings, by staff member (staff get only their own).
+  handedOver: Record<string, number>;
 };
 
 export class AppAccessError extends Error {}
@@ -115,6 +118,7 @@ export async function getSnapshot(identity: AppIdentity): Promise<AppSnapshot> {
     userRows,
     yearRows,
     branchRows,
+    handedRows,
   ] = await Promise.all([
     db
       .select()
@@ -156,6 +160,8 @@ export async function getSnapshot(identity: AppIdentity): Promise<AppSnapshot> {
     member.role === "admin" ? db.select(publicUserColumns).from(users).orderBy(users.name) : [],
     db.select({ year: archivedYears.year }).from(archivedYears).where(eq(archivedYears.organizationId, ORGANIZATION_ID)).orderBy(desc(archivedYears.year)),
     db.select({ id: branches.id, name: branches.name }).from(branches).where(eq(branches.organizationId, ORGANIZATION_ID)).orderBy(branches.name),
+    db.select({ userId: weeklyClosingLines.userId, amount: weeklyClosingLines.handedOver }).from(weeklyClosingLines)
+      .where(member.role === "admin" ? undefined : eq(weeklyClosingLines.userId, member.id)),
   ]);
 
   return {
@@ -173,6 +179,7 @@ export async function getSnapshot(identity: AppIdentity): Promise<AppSnapshot> {
     expenses: expenseRows,
     users: userRows,
     branches: branchRows,
+    handedOver: handedRows.reduce<Record<string, number>>((totals, row) => ({ ...totals, [row.userId]: (totals[row.userId] ?? 0) + row.amount }), {}),
   };
 }
 

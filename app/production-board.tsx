@@ -9,6 +9,7 @@ import { RichTextEditor, RichTextView, firstPicture, markdownPreview, pictureCou
 import { OrderTable, SizeSummary } from "./job-order-table";
 import { jobOrderReference, jobOrderStatusLabel, type JobOrderStatus } from "../lib/job-orders";
 import { displayDate } from "../lib/document-format";
+import { pieceUnit, totalQuantity, unpackDescription } from "../lib/document-lines";
 import { useLocalSetting } from "../lib/local-setting";
 
 // Production Board: one card per order, moved Queued → Ready → Production → Ready for pickup → Done.
@@ -16,6 +17,7 @@ import { useLocalSetting } from "../lib/local-setting";
 
 type Stage = typeof orderStages[number];
 type JobOrder = { id: string; number: number; customerId: string; subject: string; pickupDate: string; notes: string; status: JobOrderStatus; columns: string[]; rows: string[][]; createdBy: string };
+type InvoiceLine = AppSnapshot["invoiceItems"][number];
 type Person = { id: string; name: string; role: string; status: string };
 type Card = { id: string; customerId: string; invoiceId: string | null; jobOrderId: string | null; assignedTo: string | null; details: string; stage: Stage; createdBy: string; createdAt: string; updatedAt: string };
 type Draft = { id?: string; customerId: string; invoiceId: string; jobOrderId: string; assignedTo: string; details: string; stage: Stage };
@@ -47,8 +49,36 @@ function addDays(date: string, days: number) {
 }
 const shortDate = (value: string) => new Date(value).toLocaleDateString("en-PH", { month: "short", day: "numeric", timeZone: "Asia/Manila" });
 
-export function ProductionBoard({ invoices, customers, admin, memberId, openCardId, onCardOpened, onOpenInvoice, onChanged, onReady }: {
+// What was ordered on the linked invoice: item (with its description) and quantity. Read from the invoice, so it follows
+// later edits. No prices: this is for the people making the order.
+function InvoiceItemsTable({ lines, itemName }: { lines: InvoiceLine[]; itemName: (itemId: string | null) => string }) {
+  if (!lines.length) return null;
+  const sorted = [...lines].sort((a, b) => a.sortOrder - b.sortOrder);
+  return <div className="overflow-hidden rounded-lg border border-slate-200">
+    <table aria-label="Items ordered" className="w-full border-collapse text-left text-xs">
+      <thead className="bg-brand text-white"><tr>
+        <th className="w-8 px-3 py-2 font-semibold">#</th><th className="px-3 py-2 font-semibold">Item</th><th className="px-3 py-2 text-right font-semibold">Quantity</th>
+      </tr></thead>
+      <tbody className="divide-y divide-slate-100 bg-white">{sorted.map((line, index) => {
+        const { itemName: name, description } = unpackDescription(line, itemName(line.itemId));
+        return <tr key={line.id}>
+          <td className="px-3 py-2 align-top text-slate-400">{index + 1}</td>
+          <td className="break-words px-3 py-2 align-top">{name && <strong className="block text-slate-900">{name}</strong>}{description && <span className="whitespace-pre-wrap text-slate-600">{description}</span>}</td>
+          <td className="whitespace-nowrap px-3 py-2 text-right align-top font-semibold tabular-nums text-slate-900">{line.quantity} {pieceUnit(line.unit, line.quantity)}</td>
+        </tr>;
+      })}</tbody>
+      <tfoot className="border-t border-slate-200 bg-slate-50 font-bold text-slate-900"><tr>
+        <td colSpan={2} className="px-3 py-2">Total items</td><td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{totalQuantity(sorted)}</td>
+      </tr></tfoot>
+    </table>
+  </div>;
+}
+
+export function ProductionBoard({ invoices, invoiceItems, itemName, customers, admin, memberId, openCardId, onCardOpened, onOpenInvoice, onChanged, onReady }: {
   invoices: AppSnapshot["invoices"];
+  // Invoice lines by invoice id, and the catalog name of an item.
+  invoiceItems: Map<string, InvoiceLine[]>;
+  itemName: (itemId: string | null) => string;
   customers: AppSnapshot["customers"];
   admin: boolean;
   memberId: string;
@@ -324,6 +354,7 @@ export function ProductionBoard({ invoices, customers, admin, memberId, openCard
             <dt className="text-slate-500">Pickup date</dt><dd>{pickup ? displayDate(pickup) : "—"}</dd>
             <dt className="text-slate-500">Created</dt><dd>{shortDate(card.createdAt)}</dd>
           </dl>
+          {invoice && <InvoiceItemsTable lines={invoiceItems.get(invoice.id) ?? []} itemName={itemName} />}
           <div className="rounded-xl border border-slate-200 px-4 py-3">
             {card.details.trim() ? <RichTextView value={card.details} /> : <p className="text-slate-400">No description.</p>}
           </div>
@@ -365,6 +396,7 @@ export function ProductionBoard({ invoices, customers, admin, memberId, openCard
               {customerInvoices.map(invoice => <option key={invoice.id} value={invoice.id}>{invoice.number} · {peso(invoice.total)} · {invoice.orderProgress}</option>)}
             </select>
           </label>
+          {draft.invoiceId && <InvoiceItemsTable lines={invoiceItems.get(draft.invoiceId) ?? []} itemName={itemName} />}
           {draft.customerId && customerOrders.length > 0 && <label className="block"><span className={labelClass}>Job order</span>
             <select className={inputClass} value={draft.jobOrderId} onChange={e => setDraft({ ...draft, jobOrderId: e.target.value })}>
               <option value="">No job order</option>

@@ -12,6 +12,7 @@ export const VIEW_PATHS = {
   inventory: "inventory",
   rewards: "rewards",
   expenses: "expenses",
+  closing: "weekly-closing",
   logs: "logs",
   reports: "reports",
   settings: "settings",
@@ -21,7 +22,7 @@ export type AppView = keyof typeof VIEW_PATHS;
 // ref is the record opened from the address: a job order (jo-001), invoice or quote number, lowercase.
 export type AppRoute = { view: AppView; ref: string | null };
 
-const ADMIN_ONLY: AppView[] = ["logs", "reports"];
+const ADMIN_ONLY: AppView[] = ["closing", "logs", "reports"];
 const viewBySegment = new Map<string, AppView>(Object.entries(VIEW_PATHS).map(([view, segment]) => [segment, view as AppView]));
 const DOCUMENT_NUMBER = /^[a-z0-9][a-z0-9-]{0,39}$/;
 // Production cards open by their id, e.g. from a notification.

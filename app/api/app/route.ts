@@ -89,7 +89,8 @@ function parseLines(value: unknown) {
   const raw = Array.isArray(value) ? (value as LineInput[]) : [];
   const lines = raw
     .map((line, index) => {
-      const quantity = Math.max(0.01, Number(line.quantity) || 1);
+      const quantity = Number(line.quantity) || 1;
+      if (!Number.isInteger(quantity) || quantity < 1) throw new AppAccessError("Quantity must be a whole number, 1 or more.");
       const unitPrice = toCents(line.unitPrice);
       const description = packDescription(text(line.itemId) ? text(line.itemName) : "", text(line.description));
       return {

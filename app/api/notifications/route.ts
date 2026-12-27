@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { auth } from "@/auth";
 import { getDb, withWriteTransaction } from "../../../db";
-import { sendMorningReminders } from "../../../lib/reminders";
+import { sendClosingReminder, sendMorningReminders } from "../../../lib/reminders";
 import { notifications } from "../../../db/schema";
 import { AppAccessError, ensureMember } from "../../../lib/invoice-data";
 
@@ -36,6 +36,7 @@ export async function GET() {
     const member = await currentMember();
     // The first check of the day after 7 AM sends the pickup reminders; a problem there never hides the bell.
     try { await withWriteTransaction(() => sendMorningReminders()); } catch (error) { console.error("Pickup reminders failed", error); }
+    try { await withWriteTransaction(() => sendClosingReminder()); } catch (error) { console.error("Closing reminder failed", error); }
     return await list(member.id);
   } catch (error) {
     return failure(error);

@@ -1,6 +1,8 @@
 import { and, eq, sql } from "drizzle-orm";
 import { getDb } from "../db";
 import { dailyRuns, notifications, users } from "../db/schema";
+import { isSaturday } from "./cash";
+import { openBranches } from "./weekly-closing";
 
 // Morning pickup reminders for Production Board cards. There is no timer on the server, so the first
 // bell check of the day at or after 7:00 AM (Manila) sends them; daily_runs makes sure that happens once.
@@ -67,6 +69,24 @@ export async function sendMorningReminders(now = new Date()) {
     };
   });
   if (rows.length) await db.insert(notifications).values(rows);
+}
+
+// Saturday, from 3:00 PM (Manila): tells the admins which branches still need their weekly closing. Once per Saturday.
+// Call inside a write transaction.
+const CLOSING_FROM_HOUR = 15;
+export async function sendClosingReminder(now = new Date()) {
+  const { day, hour } = manila(now);
+  if (!isSaturday(day) || hour < CLOSING_FROM_HOUR) return;
+  const db = getDb();
+  const claimed = await db.insert(dailyRuns).values({ organizationId: ORGANIZATION_ID, name: "weekly-closing", day }).onConflictDoNothing().returning();
+  if (!claimed.length) return;
+  const open = await openBranches();
+  if (!open.length) return;
+  const admins = await db.select({ id: users.id }).from(users).where(and(eq(users.role, "admin"), eq(users.status, "active")));
+  if (admins.length) await db.insert(notifications).values(admins.map(admin => ({
+    id: crypto.randomUUID(), organizationId: ORGANIZATION_ID, recipientId: admin.id, actorName: "Reminder", kind: "reminder",
+    title: "Weekly closing is due today", body: "Record the cash handed over by " + open.join(" and "), view: "closing", ref: null,
+  })));
 }
 
 // Low-stock alert for every active admin when an inventory item drops to its alert level or runs out.

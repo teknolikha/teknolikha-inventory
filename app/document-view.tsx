@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { AppSnapshot } from "../lib/invoice-data";
 import { discountLabel, displayDate, documentTotals, type DiscountType } from "../lib/document-format";
-import { pieceUnit, unpackDescription } from "../lib/document-lines";
+import { pieceUnit, totalQuantity, unpackDescription } from "../lib/document-lines";
 
 type Invoice = AppSnapshot["invoices"][number];
 type Quote = AppSnapshot["quotes"][number];
@@ -102,6 +102,7 @@ export function DocumentView({ doc, kind, customerName, lines, itemName, actions
       {!sorted.length && <p className="p-3 text-slate-500">No line items.</p>}
     </div>
     <dl className="ml-auto grid w-full max-w-xs grid-cols-[1fr_auto] gap-x-6 gap-y-1 tabular-nums">
+      {invoice && sorted.length > 0 && <><dt className="text-slate-500">Total items</dt><dd className="text-right font-semibold text-slate-900">{totalQuantity(sorted)}</dd></>}
       <dt className="text-slate-500">Subtotal</dt><dd className="text-right">{money(doc.subtotal)}</dd>
       {discountAmount > 0 && <><dt className="text-slate-500">{discountLabel(doc.discountType as DiscountType, doc.discountValue)}</dt><dd className="text-right">−{money(discountAmount)}</dd></>}
       {invoice && invoice.rewardDiscount > 0 && <><dt className="text-slate-500">Rewards redeemed</dt><dd className="text-right">−{money(invoice.rewardDiscount)}</dd></>}

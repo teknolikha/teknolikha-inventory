@@ -3,7 +3,7 @@ import autoTable, { type CellInput, type RowInput } from "jspdf-autotable";
 import type { AppSnapshot } from "./invoice-data";
 import { discountLabel, displayDate, documentTotals } from "./document-format";
 import { savedTemplate } from "./pdf-template";
-import { pieceUnit } from "./document-lines";
+import { pieceUnit, totalQuantity } from "./document-lines";
 import currencyFonts from "../vendor/pdf-currency-fonts.json";
 
 type Customer = Pick<AppSnapshot["customers"][number], "name" | "contactName" | "billingAddress" | "tin">;
@@ -19,7 +19,7 @@ const PT = 0.3528; // millimetres per point
 
 const amount = (cents: number) => (Math.max(0, cents || 0) / 100).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const currency = (cents: number) => "₱" + amount(cents);
-const quantity = (value: number) => value.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const quantity = (value: number) => value.toLocaleString("en-PH", { maximumFractionDigits: 2 });
 
 function readableOn(hex: string) {
   const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
@@ -160,6 +160,7 @@ export function buildDocumentPdf(
   // Totals, right-aligned; Balance Due sits on a shaded bar.
   type Total = { label: string; value: string; bold?: boolean; red?: boolean; bar?: boolean };
   const totalRows: Total[] = [
+    ...(isInvoice && lines.length ? [{ label: "Total Items", value: totalQuantity(lines) }] : []),
     { label: "Sub Total", value: amount(document.subtotal) },
     ...(totals.discountAmount ? [{ label: discountLabel(totals.discountType, document.discountValue), value: "(-) " + amount(totals.discountAmount) }] : []),
     ...(document.rewardDiscount ? [{ label: "Rewards Redeemed", value: "(-) " + amount(document.rewardDiscount) }] : []),

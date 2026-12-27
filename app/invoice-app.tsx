@@ -26,7 +26,7 @@ import {
   Users,
   WalletCards,
   X,
-  CalendarDays, SquareKanban, Sun, PackageX, Hammer,
+  CalendarDays, SquareKanban, Sun, PackageX, Hammer, HandCoins,
 } from "lucide-react";
 import { CalendarView } from "./calendar-view";
 import { ProductionBoard } from "./production-board";
@@ -35,7 +35,7 @@ import { AppPreferencesSync, AppearanceSettings } from "./app-preferences";
 import { useLocalSetting } from "../lib/local-setting";
 import type { AppSnapshot } from "../lib/invoice-data";
 import { discountLabel, displayDate, documentTotals, type DiscountType } from "../lib/document-format";
-import { pieceUnit, unpackDescription } from "../lib/document-lines";
+import { pieceUnit, totalQuantity, unpackDescription } from "../lib/document-lines";
 import { isActiveOrder, orderStages } from "../lib/orders";
 import { WALK_IN_ID, WALK_IN_NAME } from "../lib/walk-in";
 import { InvoiceItemPicker } from "./invoice-item-picker";
@@ -47,6 +47,8 @@ import { RewardsView } from "./rewards-view";
 import { loadDocumentLogo, showPrintablePdf } from "../lib/document-print";
 
 import { PdfTemplateSettings } from "./pdf-template-settings";
+import { handCash } from "../lib/cash";
+import { WeeklyClosingView } from "./weekly-closing-view";
 import { PaymentsView } from "./payments-view";
 import { InventoryView } from "./inventory-view";
 import { JobOrdersView } from "./job-orders-view";
@@ -371,7 +373,7 @@ export default function InvoiceApp({ initialData, initialPath }: { initialData: 
     { value: "inventory", label: "Inventory", icon: Package },
     { value: "rewards", label: "Rewards", icon: Gift },
     { value: "expenses", label: "Expenses", icon: WalletCards },
-    ...(data.member.role === "admin" ? [{ value: "logs" as const, label: "Logs", icon: History }, { value: "reports" as const, label: "Reports", icon: ChartColumn }] : []),
+    ...(data.member.role === "admin" ? [{ value: "closing" as const, label: "Weekly Closing", icon: HandCoins }, { value: "logs" as const, label: "Logs", icon: History }, { value: "reports" as const, label: "Reports", icon: ChartColumn }] : []),
     { value: "settings", label: "Settings", icon: Settings },
   ];
 
@@ -383,6 +385,7 @@ export default function InvoiceApp({ initialData, initialPath }: { initialData: 
     invoices: { eyebrow: "Accounts receivable", title: "Invoices", description: "Track every invoice and the payments received against it." },
     rewards: { eyebrow: "Customer loyalty", title: "Rewards", description: "Earn 1 point per ₱100 paid. Redeem 100 points for ₱100 off an invoice." },
     expenses: { eyebrow: "Money out", title: "Expenses", description: "Record operational costs and manage expense categories." },
+    closing: { eyebrow: "Every Saturday", title: "Weekly Closing", description: "Check each branch's cash for the week and record what was handed over." },
     payments: { eyebrow: "Money in", title: "Payments", description: "Check payments received by date and method." },
     jobOrders: { eyebrow: "Production", title: "Job Orders", description: "Save each customer's order list for production, pasted straight from a spreadsheet." },
     production: { eyebrow: "Workshop", title: "Production Board", description: "Track each order from queued to done. Moving a card also updates its invoice's order progress." },
@@ -466,12 +469,13 @@ export default function InvoiceApp({ initialData, initialPath }: { initialData: 
           {view === "rewards" && <RewardsView error={error} data={data} busy={busy} onRedeem={(payload) => mutate("redeemRewards", payload, "Rewards applied to invoice")} />}
           {view === "expenses" ? <ExpensesView team={data.member.role === "admin" ? data.users : undefined} expenses={data.expenses} categories={categoryById} onAdd={() => setModal({ kind: "expense" })} onEdit={(id) => setModal({ kind: "expense", id })} onDelete={(id) => mutate("deleteExpense", { id }, "Expense deleted")} /> : null}
           {view === "payments" && <PaymentsView data={data} />}
-          {view === "production" && <ProductionBoard invoices={data.invoices} customers={data.customers} admin={isAdminMember} memberId={data.member.id} openCardId={route.ref} onCardOpened={() => goTo("production")} onOpenInvoice={setPeekInvoice} onChanged={reloadSnapshot} onReady={setReadyPrompt} />}
+          {view === "production" && <ProductionBoard invoices={data.invoices} invoiceItems={invoiceItemsByInvoice} itemName={catalogName} customers={data.customers} admin={isAdminMember} memberId={data.member.id} openCardId={route.ref} onCardOpened={() => goTo("production")} onOpenInvoice={setPeekInvoice} onChanged={reloadSnapshot} onReady={setReadyPrompt} />}
           {view === "calendar" && <CalendarView invoices={data.invoices} customers={data.customers} onOpenInvoice={(number) => goTo("invoices", number)} onOpenJobOrder={(ref) => goTo("jobOrders", ref)} />}
           {view === "inventory" && <InventoryView admin={data.member.role === "admin"} company={data.organization} printedBy={data.member.name} />}
           {view === "jobOrders" && <JobOrdersView openRef={route.ref} onOpenRef={(ref) => goTo("jobOrders", ref)} admin={data.member.role === "admin"} customers={data.customers} organization={data.organization}
             customerError={error} renderCustomerForm={(onSave, saving) => <CustomerForm busy={saving} onSave={onSave} />}
             createCustomer={(payload) => new Promise<string | null>((resolve) => { void createEntry("customer", payload, (_snapshot, id) => resolve(id)).then((saved) => { if (!saved) resolve(null); }); })} />}
+          {view === "closing" && isAdminMember && <WeeklyClosingView onChanged={reloadSnapshot} />}
           {view === "logs" && data.member.role === "admin" && <LogsView />}
           {view === "reports" && data.member.role === "admin" && <ReportsView data={data} />}
           {view === "settings" ? <SettingsView onSaveTemplate={(kind, template) => mutate("savePdfTemplate", { kind, template }, kind + " template saved")} passwordError={error} data={data} busy={busy} onChangePassword={(payload) => mutate("changePassword", payload, "Password changed")} onSaveOrganization={(payload) => mutate("saveOrganization", payload, "Organization profile updated")} onSaveCategory={(payload) => mutate("saveExpenseCategory", payload, "Expense category saved")} onDeleteCategory={(id) => mutate("deleteExpenseCategory", { id }, "Expense category deleted")} onUser={() => setModal({ kind: "user" })} onUpdateUser={(id) => setModal({ kind: "user", id })} /> : null}
@@ -634,22 +638,24 @@ function Dashboard({ data, period, setPeriod, setView, onFocus, onNewOrder, onNe
   const expenses = data.expenses.filter((expense) => included(expense.expenseDate)).reduce((sum, expense) => sum + expense.amount, 0);
   const cashOnHand = isAdmin ? 0 :
     data.payments.filter(handCash).reduce((sum, payment) => sum + payment.amount, 0) -
-    data.expenses.reduce((sum, expense) => sum + expense.amount, 0);
-  // Same figure each staff member sees on their own dashboard: the cash payments they recorded minus all their expenses.
+    data.expenses.reduce((sum, expense) => sum + expense.amount, 0) - (data.handedOver[data.member.id] ?? 0);
+  // Same figure each staff member sees on their own dashboard: the cash payments they recorded minus all their expenses,
+  // less what they handed over in weekly closings.
   const staffCash = isAdmin ? data.users.filter(user => user.role !== "admin").map(user => {
     const received = data.payments.filter(p => p.createdBy === user.id && handCash(p)).reduce((sum, p) => sum + p.amount, 0);
     const spent = data.expenses.filter(e => e.createdBy === user.id).reduce((sum, e) => sum + e.amount, 0);
-    return { id: user.id, name: user.name, branchId: user.branchId ?? "", inactive: user.status !== "active", received, spent, onHand: received - spent };
+    const handed = data.handedOver[user.id] ?? 0;
+    return { id: user.id, name: user.name, branchId: user.branchId ?? "", inactive: user.status !== "active", received, spent, handed, onHand: received - spent - handed };
   }).filter(row => !row.inactive || row.onHand !== 0) : [];
   // Staff cash grouped by the branch each person works at; anyone without a branch is listed last.
   const branchCash = [...data.branches.map(branch => ({ id: branch.id, name: branch.name })), { id: "", name: "No branch" }]
     .map(branch => {
       const rows = staffCash.filter(row => row.branchId === branch.id || (!branch.id && !data.branches.some(b => b.id === row.branchId)));
-      return { ...branch, rows, received: rows.reduce((sum, row) => sum + row.received, 0), spent: rows.reduce((sum, row) => sum + row.spent, 0), onHand: rows.reduce((sum, row) => sum + row.onHand, 0) };
+      return { ...branch, rows, received: rows.reduce((sum, row) => sum + row.received, 0), spent: rows.reduce((sum, row) => sum + row.spent, 0), handed: rows.reduce((sum, row) => sum + row.handed, 0), onHand: rows.reduce((sum, row) => sum + row.onHand, 0) };
     })
     .filter(branch => branch.rows.length);
   const cards = [
-    { label: isAdmin ? "Sales" : "Cash on hand", value: isAdmin ? sales : cashOnHand, periodLabel: isAdmin ? period : "All time", note: isAdmin ? "Issued invoices" : "Your cash receipts minus expenses", amountColor: "text-slate-900", color: "text-brand-strong bg-brand-tint", icon: CircleDollarSign },
+    { label: isAdmin ? "Sales" : "Cash on hand", value: isAdmin ? sales : cashOnHand, periodLabel: isAdmin ? period : "All time", note: isAdmin ? "Issued invoices" : "Your cash receipts minus expenses and cash handed over", amountColor: "text-slate-900", color: "text-brand-strong bg-brand-tint", icon: CircleDollarSign },
     { label: "Receipts", value: receipts, note: "Payments received", amountColor: "text-sky-700", color: "text-sky-700 bg-sky-50", icon: ReceiptText },
     { label: "Expenses", value: expenses, note: "Money out", amountColor: "text-rose-700", color: "text-rose-700 bg-rose-50", icon: WalletCards },
   ];
@@ -731,17 +737,17 @@ function Dashboard({ data, period, setPeriod, setView, onFocus, onNewOrder, onNe
     {isAdmin && staffCash.length > 0 && <section className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-brand/12">
       <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-100 px-5 py-3">
         <h2 className="font-bold text-slate-900">Cash on hand by branch</h2>
-        <p className="text-xs text-slate-400">Cash payments recorded minus expenses · All time</p>
+        <p className="text-xs text-slate-400">Cash payments minus expenses and cash handed over</p>
       </div>
       {branchCash.map(branch => <div key={branch.id || "none"} className="border-b border-slate-100 last:border-b-0">
         <div className="flex flex-wrap items-center justify-between gap-2 bg-brand-tint/60 px-5 py-3">
           <span className="min-w-0"><strong className="block text-sm font-bold uppercase tracking-wide text-brand-strong">{branch.name}</strong>
-            <span className="text-xs text-slate-500">Cash received {money(branch.received)} · Expenses {money(branch.spent)}</span></span>
+            <span className="text-xs text-slate-500">Cash received {money(branch.received)} · Expenses {money(branch.spent)}{branch.handed > 0 && ` · Handed over ${money(branch.handed)}`}</span></span>
           <strong className={`text-lg tabular-nums ${branch.onHand < 0 ? "text-rose-700" : "text-slate-900"}`}>{money(branch.onHand)}</strong>
         </div>
         <ul className="divide-y divide-slate-100">{branch.rows.map(row => <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 pl-8 pr-5 text-sm">
           <span className="min-w-0"><strong className="block truncate text-slate-700">{row.name}{row.inactive && <span className="ml-2 text-xs font-medium text-slate-400">Inactive</span>}</strong>
-            <span className="text-xs text-slate-500">Cash received {money(row.received)} · Expenses {money(row.spent)}</span></span>
+            <span className="text-xs text-slate-500">Cash received {money(row.received)} · Expenses {money(row.spent)}{row.handed > 0 && ` · Handed over ${money(row.handed)}`}</span></span>
           <span className={`tabular-nums ${row.onHand < 0 ? "text-rose-700" : "text-slate-600"}`}>{money(row.onHand)}</span>
         </li>)}</ul>
       </div>)}
@@ -1176,7 +1182,9 @@ function PasswordSettings({ error, busy, onSave }: {
 
 function CustomerForm({ customer, busy, onSave }: { customer?: Customer; busy: boolean; onSave: (payload: Record<string, unknown>) => void }) {
   const [form, setForm] = useState({ id: customer?.id || "", name: customer?.name || "", contactName: customer?.contactName || "", email: customer?.email || "", phone: customer?.phone || "", billingAddress: customer?.billingAddress || "", tin: customer?.tin || "", rewardsActive: customer?.rewardsActive ?? false, paymentTerms: customer?.paymentTerms || "Due on receipt", isActive: customer?.isActive !== 0 });
-  return <form onSubmit={(event) => { event.preventDefault(); onSave(form); }} className="space-y-4"><div className="grid gap-4 sm:grid-cols-2"><Field label="Name or company name"><input autoFocus required className={inputClass} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} /></Field><Field label="Contact person" optional><input className={inputClass} value={form.contactName} onChange={(event) => setForm({ ...form, contactName: event.target.value })} /></Field></div><div className="grid gap-4 sm:grid-cols-2"><Field label="Email" optional><input type="email" className={inputClass} value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} /></Field><Field label="Phone" optional><input className={inputClass} value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} /></Field></div><Field label="Billing address" optional><textarea className={inputClass} rows={2} value={form.billingAddress} onChange={(event) => setForm({ ...form, billingAddress: event.target.value })} /></Field><div className="grid gap-4 sm:grid-cols-2"><Field label="TIN" optional><input className={inputClass} value={form.tin} onChange={(event) => setForm({ ...form, tin: event.target.value })} /></Field>{customer && <Field label="Payment terms"><input className={inputClass} value={form.paymentTerms} onChange={(event) => setForm({ ...form, paymentTerms: event.target.value })} /></Field>}</div><fieldset><legend className="mb-2 text-sm font-semibold">TEKNOLIKHA Rewards</legend><div className="flex gap-5">{[false, true].map(active => <label key={String(active)} className="flex items-center gap-2 text-sm"><input type="radio" name="rewards" checked={form.rewardsActive === active} onChange={() => setForm({ ...form, rewardsActive: active })} />{active ? "Active" : "Inactive"}</label>)}</div></fieldset><label className="flex items-center gap-2 text-sm font-semibold text-slate-600"><input type="checkbox" checked={form.isActive} onChange={(event) => setForm({ ...form, isActive: event.target.checked })} className="h-4 w-4 rounded border-slate-300 text-brand focus:ring-brand" />Active customer</label><div className="flex justify-end border-t border-slate-100 pt-5"><button disabled={busy} className={primaryButton}>{busy ? "Saving…" : customer ? "Save changes" : "Create customer"}</button></div></form>;
+  return <form onSubmit={(event) => { event.preventDefault(); onSave(form); }} className="space-y-4"><div className="grid gap-4 sm:grid-cols-2"><Field label="Name or company name"><input autoFocus required className={inputClass} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} /></Field><Field label="Contact person" optional><input className={inputClass} value={form.contactName} onChange={(event) => setForm({ ...form, contactName: event.target.value })} /></Field></div>{/* A new customer only needs a name; these details can be filled in later with Edit customer. */}
+    {customer && <><div className="grid gap-4 sm:grid-cols-2"><Field label="Email" optional><input type="email" className={inputClass} value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} /></Field><Field label="Phone" optional><input className={inputClass} value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} /></Field></div><Field label="Billing address" optional><textarea className={inputClass} rows={2} value={form.billingAddress} onChange={(event) => setForm({ ...form, billingAddress: event.target.value })} /></Field><div className="grid gap-4 sm:grid-cols-2"><Field label="TIN" optional><input className={inputClass} value={form.tin} onChange={(event) => setForm({ ...form, tin: event.target.value })} /></Field><Field label="Payment terms"><input className={inputClass} value={form.paymentTerms} onChange={(event) => setForm({ ...form, paymentTerms: event.target.value })} /></Field></div></>}
+    <fieldset><legend className="mb-2 text-sm font-semibold">TEKNOLIKHA Rewards</legend><div className="flex gap-5">{[false, true].map(active => <label key={String(active)} className="flex items-center gap-2 text-sm"><input type="radio" name="rewards" checked={form.rewardsActive === active} onChange={() => setForm({ ...form, rewardsActive: active })} />{active ? "Active" : "Inactive"}</label>)}</div></fieldset><label className="flex items-center gap-2 text-sm font-semibold text-slate-600"><input type="checkbox" checked={form.isActive} onChange={(event) => setForm({ ...form, isActive: event.target.checked })} className="h-4 w-4 rounded border-slate-300 text-brand focus:ring-brand" />Active customer</label><div className="flex justify-end border-t border-slate-100 pt-5"><button disabled={busy} className={primaryButton}>{busy ? "Saving…" : customer ? "Save changes" : "Create customer"}</button></div></form>;
 }
 
 // Types already used, for the Type suggestions (e.g. T-shirt, Jersey, Service).
@@ -1355,7 +1363,8 @@ function DocumentForm({ createEntry, error, kind, document, data, sourceLines, b
     </> : <Field label="Customer"><select required className={inputClass} value={form.customerId} onChange={(event) => event.target.value === "__new" ? openEntry("customer") : setForm({ ...form, customerId: event.target.value })}><option value="" disabled>Select customer</option><option value="__new">+ New customer</option>{!isQuote && <option value={WALK_IN_ID}>{WALK_IN_NAME}</option>}{data.customers.filter((entry) => entry.id !== WALK_IN_ID && (entry.isActive || entry.id === form.customerId)).sort(byName).map((customer) => <option key={customer.id} value={customer.id}>{customer.name}</option>)}</select></Field>}
     <section><div className="mb-3 flex items-center justify-between"><div><p className={labelClass}>Line items</p><p className="mt-1 text-xs text-slate-400">Choose an item or type a custom description.</p></div><button type="button" onClick={() => setLines([...lines, { itemId: "", itemName: "", description: "", quantity: 1, unit: "pc", unitPrice: 0 }])} className={secondaryButton}><Plus size={15} /> Add line</button></div><div className="overflow-x-auto rounded-xl border border-slate-200"><table className="document-lines min-w-[600px] w-full text-left"><thead className="bg-slate-50"><tr>{(isQuote ? ["Item / description", "Qty", "Unit", "Rate", "Amount", ""] : ["Item", "Qty", "Price", "Amount", ""]).map((heading) => <th key={heading} className="px-3 py-2.5 text-[10px] font-bold uppercase tracking-[0.08em] text-slate-400">{heading}</th>)}</tr></thead><tbody className="divide-y divide-slate-100">{lines.map((line, index) => <tr key={index}><td data-label="Item" className="min-w-[220px] p-2">{!isQuote ? <InvoiceItemPicker items={data.items} itemId={line.itemId} itemName={line.itemName} customLine={!!line.customLine && !line.itemId} onSelect={id => selectItem(index, id)} /> : <select aria-label="Line item" className="mb-1.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs outline-none focus:border-brand" value={line.itemId} onChange={(event) => selectItem(index, event.target.value)}><option value="__new">+ New item</option><option value="">Custom line</option>{line.itemId && !data.items.some((item) => item.id === line.itemId) && <option value={line.itemId}>{line.itemName}</option>}{data.items.filter((item) => item.isActive || item.id === line.itemId).map((item) => <option key={item.id} value={item.id}>{item.id === line.itemId ? line.itemName : item.name}</option>)}</select>}{(isQuote || (line.customLine && !line.itemId) || ((line.itemId || line.customLine) && (line.description || line.showDetails))) && <label><textarea rows={2} required={!line.itemId} aria-label="Line description" className="w-full resize-y rounded-lg border border-brand-soft px-2 py-1.5 text-xs leading-4 outline-none focus:border-brand" value={line.description} onChange={(event) => updateLine(index, { description: event.target.value })} placeholder={line.itemId ? "Additional description (optional)" : "Description"} /></label>}{!isQuote && (line.itemId || line.customLine) && (line.showDetails
       ? <label className="mt-1.5 flex items-center gap-2 text-xs text-slate-500">Unit<input aria-label="Unit" required className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-sm outline-none focus:border-brand" value={line.unit} onChange={(event) => updateLine(index, { unit: event.target.value })} /></label>
-      : <button type="button" className="mt-1 text-xs font-semibold text-blue-700 hover:underline" onClick={() => updateLine(index, { showDetails: true })}>{line.description || line.customLine ? "Change unit" : "Add description or unit"}</button>)}</td><td data-label="Quantity" className="w-20 p-2"><input aria-label="Quantity" required min="0.01" step="0.01" type="number" className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-sm outline-none focus:border-brand" value={line.quantity} onChange={(event) => { const quantity = Number(event.target.value); updateLine(index, { quantity, unit: pieceUnit(line.unit, quantity) }); }} /></td>{isQuote && <td data-label="Unit" className="w-24 p-2"><input aria-label="Unit" required className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-sm outline-none focus:border-brand" value={line.unit} onChange={(event) => updateLine(index, { unit: event.target.value })} /></td>}<td data-label={isQuote ? "Rate" : "Price"} className="w-28 p-2"><input aria-label="Rate" required min="0" step="0.01" type="number" className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-right text-sm outline-none focus:border-brand" value={line.unitPrice} onChange={(event) => updateLine(index, { unitPrice: Number(event.target.value) })} /></td><td data-label="Amount" className="w-28 p-2 text-right text-sm font-bold text-slate-700">{money(Math.round(line.quantity * line.unitPrice * 100))}</td><td className="w-10 p-2"><button type="button" disabled={lines.length === 1} onClick={() => setLines(lines.filter((_, current) => current !== index))} className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-30" aria-label="Remove line"><Trash2 size={15} /></button></td></tr>)}</tbody></table></div></section>
+      : <button type="button" className="mt-1 text-xs font-semibold text-blue-700 hover:underline" onClick={() => updateLine(index, { showDetails: true })}>{line.description || line.customLine ? "Change unit" : "Add description or unit"}</button>)}</td><td data-label="Quantity" className="w-20 p-2"><input aria-label="Quantity" required min="1" step="1" inputMode="numeric" type="number" className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-sm outline-none focus:border-brand" value={line.quantity} onChange={(event) => { const quantity = Number(event.target.value); updateLine(index, { quantity, unit: pieceUnit(line.unit, quantity) }); }} /></td>{isQuote && <td data-label="Unit" className="w-24 p-2"><input aria-label="Unit" required className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-sm outline-none focus:border-brand" value={line.unit} onChange={(event) => updateLine(index, { unit: event.target.value })} /></td>}<td data-label={isQuote ? "Rate" : "Price"} className="w-28 p-2"><input aria-label="Rate" required min="0" step="0.01" type="number" className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-right text-sm outline-none focus:border-brand" value={line.unitPrice} onChange={(event) => updateLine(index, { unitPrice: Number(event.target.value) })} /></td><td data-label="Amount" className="w-28 p-2 text-right text-sm font-bold text-slate-700">{money(Math.round(line.quantity * line.unitPrice * 100))}</td><td className="w-10 p-2"><button type="button" disabled={lines.length === 1} onClick={() => setLines(lines.filter((_, current) => current !== index))} className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-30" aria-label="Remove line"><Trash2 size={15} /></button></td></tr>)}</tbody></table></div>
+      {!isQuote && <p className="mt-2 text-right text-sm text-slate-600">Total items: <strong className="text-slate-900">{totalQuantity(lines) || "0"}</strong></p>}</section>
     {isQuote ? <>
     <section className="rounded-2xl border border-slate-200 bg-slate-50 p-4"><div className="grid gap-4 sm:grid-cols-2"><Field label="Discount"><select className={inputClass} value={form.discountType} onChange={(event) => setForm({ ...form, discountType: event.target.value as DiscountType, discountValue: 0 })}><option value="none">No discount</option><option value="percent">Percentage (%)</option><option value="amount">Exact amount (PHP)</option></select></Field>{form.discountType !== "none" ? <Field label={form.discountType === "percent" ? "Discount percentage" : "Discount amount (PHP)"}><input min="0" max={form.discountType === "percent" ? 100 : undefined} step="0.01" type="number" className={inputClass} value={form.discountValue} onChange={(event) => setForm({ ...form, discountValue: Number(event.target.value) })} /></Field> : <div />}</div><div className="mt-4 ml-auto max-w-xs space-y-2 rounded-xl bg-white p-3 text-sm shadow-sm ring-1 ring-slate-200"><div className="flex justify-between text-slate-600"><span>Subtotal</span><strong>{money(subtotal)}</strong></div>{totals.discountAmount ? <div className="flex justify-between text-slate-600"><span>{discountLabel(form.discountType, storedDiscountValue)}</span><strong>-{money(totals.discountAmount)}</strong></div> : null}<div className="flex justify-between border-t border-slate-200 pt-2 text-base font-bold text-brand-strong">{rewardDiscount > 0 && <span>Rewards redeemed · −{money(rewardDiscount)}</span>}<span>Total</span><span>{money(totals.total)}</span></div></div></section>
     <Field label="Terms & conditions" optional><textarea className={inputClass} rows={3} value={form.terms} onChange={(event) => setForm({ ...form, terms: event.target.value })} /></Field>
@@ -1404,11 +1413,6 @@ function DocumentForm({ createEntry, error, kind, document, data, sourceLines, b
 }
 
 const paymentMethods = ["Cash", "Bank transfer", "GCash", "Cheque", "Other"];
-// GCash, cheque and bank transfer go to the business account, not the staff member's hands, so they are not cash on hand.
-const NOT_IN_HAND = new Set(["gcash", "cheque", "bank transfer"]);
-function handCash(payment: { method: string }) {
-  return !NOT_IN_HAND.has(payment.method.trim().toLowerCase());
-}
 
 function PaymentHistory({ invoice, payments }: { invoice: Invoice; payments: AppSnapshot["payments"] }) {
   return <div className="space-y-4">
