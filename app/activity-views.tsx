@@ -23,7 +23,7 @@ type LogPage = {
   actors: { id: string; name: string }[];
   more: boolean;
 };
-export function LogsView() {
+export function LogsView({ liveKey }: { liveKey: number }) {
   const [filters, setFilters] = useState({ from: "", to: "", actor: "", action: "", q: "" });
   const [page, setPage] = useState(0);
   const [size, setSize] = usePageSize();
@@ -41,9 +41,9 @@ export function LogsView() {
         setOptions({ types: data.types, actors: data.actors });
         setResult({ key, data });
       }
-    })().catch(e => { if (!controller.signal.aborted) setResult({ key, error: e.message }); });
+    })().catch(e => { if (!controller.signal.aborted) setResult(old => old?.key === key && old.data ? old : { key, error: e.message }); });
     return () => controller.abort();
-  }, [key, version]);
+  }, [key, version, liveKey]);
   function change(name: keyof typeof filters, value: string) {
     setFilters(old => ({ ...old, [name]: value }));
     setPage(0);

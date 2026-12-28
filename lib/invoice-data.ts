@@ -1,5 +1,6 @@
 import { and, desc, eq } from "drizzle-orm";
 import { getDb } from "../db";
+import { liveVersion } from "./live-version";
 import {
   archivedYears,
   branches,
@@ -42,6 +43,8 @@ const publicUserColumns = {
 };
 
 export type AppSnapshot = {
+  // Compared with /api/live to know when to load again.
+  version: string;
   archivedYears: number[];
   member: AppMember;
   organization: typeof organizations.$inferSelect;
@@ -95,11 +98,11 @@ export async function ensureMember(identity: AppIdentity): Promise<AppMember> {
 export async function getSnapshot(identity: AppIdentity): Promise<AppSnapshot> {
   const member = await ensureMember(identity);
   const db = getDb();
-  const [organization] = await db
-    .select()
-    .from(organizations)
-    .where(eq(organizations.id, ORGANIZATION_ID))
-    .limit(1);
+  // The version is read before the data, so a change made while loading is noticed at the next check.
+  const [[organization], version] = await Promise.all([
+    db.select().from(organizations).where(eq(organizations.id, ORGANIZATION_ID)).limit(1),
+    liveVersion(),
+  ]);
 
   if (!organization) {
     throw new Error("Teknolikha organization profile is unavailable.");
@@ -165,6 +168,7 @@ export async function getSnapshot(identity: AppIdentity): Promise<AppSnapshot> {
   ]);
 
   return {
+    version: version.data,
     archivedYears: yearRows.map(row => row.year),
     member,
     organization,

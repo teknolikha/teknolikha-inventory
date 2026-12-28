@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { CalendarClock, ChevronLeft, ChevronRight, PackageCheck, PartyPopper, TriangleAlert, Wallet } from "lucide-react";
 import type { AppSnapshot } from "../lib/invoice-data";
 import { displayDate } from "../lib/document-format";
@@ -56,7 +56,8 @@ function shiftMonth(month: string, by: number) {
   return date.toISOString().slice(0, 7);
 }
 
-export function CalendarView({ invoices, customers, onOpenInvoice, onOpenJobOrder }: {
+export function CalendarView({ liveKey, invoices, customers, onOpenInvoice, onOpenJobOrder }: {
+  liveKey: number;
   invoices: AppSnapshot["invoices"];
   customers: AppSnapshot["customers"];
   onOpenInvoice: (number: string) => void;
@@ -71,18 +72,21 @@ export function CalendarView({ invoices, customers, onOpenInvoice, onOpenJobOrde
   const [hidden, setHidden] = useLocalSetting("teknolikha.calendar.hidden", NO_KINDS, hiddenKinds);
   const shown = useMemo(() => new Set(KINDS.map(entry => entry.kind).filter(kind => !hidden.includes(kind))), [hidden]);
 
+  // A live update that fails to load keeps what is on screen; only the first load reports a problem.
+  const loaded = useRef(false);
   useEffect(() => {
     const controller = new AbortController();
     fetch("/api/calendar", { cache: "no-store", signal: controller.signal })
       .then(async response => {
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || "Unable to load the calendar.");
+        loaded.current = true;
         setOrders(result.jobOrders);
         setHolidays(result.holidays ?? []);
       })
-      .catch((e: Error) => { if (!controller.signal.aborted) setError(e.message); });
+      .catch((e: Error) => { if (!controller.signal.aborted && !loaded.current) setError(e.message); });
     return () => controller.abort();
-  }, []);
+  }, [liveKey]);
 
   // entriesByDate follows the filters; allEntries feeds the month totals and "Coming up".
   const { entriesByDate, allEntries } = useMemo(() => {

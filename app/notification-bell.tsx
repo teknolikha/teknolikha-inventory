@@ -8,7 +8,8 @@ import { AlarmClock, Bell, CheckCheck, FileText, PackageX, SquareKanban, Wallet 
 // Checks every 30 seconds and whenever the tab comes back into view.
 
 type Notification = { id: string; kind: string; title: string; body: string; view: string; ref: string | null; actorName: string; readAt: string | null; createdAt: string };
-const CHECK_EVERY = 30_000;
+// New notifications arrive through live updates (refreshKey); this slower check also starts the scheduled reminders.
+const CHECK_EVERY = 5 * 60_000;
 const ICONS: Record<string, { icon: typeof Bell; color: string }> = {
   assignment: { icon: SquareKanban, color: "bg-brand-tint text-brand-strong" },
   payment: { icon: Wallet, color: "bg-emerald-50 text-emerald-700" },
@@ -26,7 +27,7 @@ function ago(value: string) {
   return new Date(value).toLocaleDateString("en-PH", { month: "short", day: "numeric", timeZone: "Asia/Manila" });
 }
 
-export function NotificationBell({ onOpen }: { onOpen: (view: string, ref: string | null) => void }) {
+export function NotificationBell({ refreshKey, onOpen }: { refreshKey: string; onOpen: (view: string, ref: string | null) => void }) {
   const [items, setItems] = useState<Notification[]>([]);
   const [unread, setUnread] = useState(0);
   const [open, setOpen] = useState(false);
@@ -55,7 +56,8 @@ export function NotificationBell({ onOpen }: { onOpen: (view: string, ref: strin
     const back = () => { if (document.visibilityState === "visible") void load(); };
     document.addEventListener("visibilitychange", back);
     return () => { clearTimeout(first); clearInterval(timer); document.removeEventListener("visibilitychange", back); };
-  }, [load]);
+    // A new refreshKey checks again right away.
+  }, [load, refreshKey]);
 
   // "(3) Teknolikha…" in the browser tab while something is unread.
   useEffect(() => {

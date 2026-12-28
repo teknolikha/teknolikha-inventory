@@ -15,7 +15,7 @@ const primaryButton = "inline-flex items-center justify-center gap-2 rounded-xl 
 const secondaryButton = "inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50";
 const inputClass = "w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-brand focus:ring-4 focus:ring-brand/15";
 
-export function WeeklyClosingView({ onChanged }: { onChanged: () => void }) {
+export function WeeklyClosingView({ liveKey, onChanged }: { liveKey: number; onChanged: () => void }) {
   const [report, setReport] = useState<ClosingReport>();
   const [week, setWeek] = useState("");
   const [error, setError] = useState("");
@@ -32,7 +32,7 @@ export function WeeklyClosingView({ onChanged }: { onChanged: () => void }) {
       })
       .catch((e: Error) => { if (!controller.signal.aborted) setError(e.message); });
     return () => controller.abort();
-  }, [week]);
+  }, [week, liveKey]);
 
   async function send(payload: Record<string, unknown>) {
     if (!report) return;

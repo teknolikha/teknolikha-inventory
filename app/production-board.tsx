@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type DragEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { CalendarClock, ChevronLeft, ChevronRight, CircleCheck, ClipboardList, Eye, FileText, Image as ImageIcon, Pencil, Plus, Printer, Search, Trash2, UserRound } from "lucide-react";
 import type { AppSnapshot } from "../lib/invoice-data";
 import { orderStages } from "../lib/orders";
@@ -76,7 +76,9 @@ function InvoiceItemsTable({ lines, itemName }: { lines: InvoiceLine[]; itemName
   </div>;
 }
 
-export function ProductionBoard({ company, memberName, invoices, invoiceItems, itemName, customers, admin, memberId, openCardId, onCardOpened, onOpenInvoice, onChanged, onReady }: {
+export function ProductionBoard({ liveKey, company, memberName, invoices, invoiceItems, itemName, customers, admin, memberId, openCardId, onCardOpened, onOpenInvoice, onChanged, onReady }: {
+  // Changes when someone saved something: load the board again.
+  liveKey: number;
   // For the printed card's header and "Handed over by".
   company: PrintCompany;
   memberName: string;
@@ -112,19 +114,22 @@ export function ProductionBoard({ company, memberName, invoices, invoiceItems, i
   const [dragging, setDragging] = useState<string | null>(null);
   const [over, setOver] = useState<Stage | null>(null);
 
+  // A live update that fails to load keeps what is on screen; only the first load reports a problem.
+  const loaded = useRef(false);
   useEffect(() => {
     const controller = new AbortController();
     fetch("/api/production", { cache: "no-store", signal: controller.signal })
       .then(async response => {
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || "Unable to load the production board.");
+        loaded.current = true;
         setCards(result.cards);
         setJobOrders(result.jobOrders ?? []);
         setPeople(result.people ?? []);
       })
-      .catch((e: Error) => { if (!controller.signal.aborted) setError(e.message); });
+      .catch((e: Error) => { if (!controller.signal.aborted && !loaded.current) setError(e.message); });
     return () => controller.abort();
-  }, []);
+  }, [liveKey]);
 
   useEffect(() => {
     if (!cards || !openCardId) return;

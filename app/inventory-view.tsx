@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Printer } from "lucide-react";
 import { printInventory, type PrintCompany } from "./inventory-print";
 import { EntryPopup } from "./entry-popup";
@@ -23,7 +23,7 @@ async function callInventory(init: RequestInit): Promise<InventoryData> {
   return result;
 }
 
-export function InventoryView({ admin, company, printedBy }: { admin: boolean; company: PrintCompany; printedBy: string }) {
+export function InventoryView({ liveKey, admin, company, printedBy }: { liveKey: number; admin: boolean; company: PrintCompany; printedBy: string }) {
   const [data, setData] = useState<InventoryData>();
   const [error, setError] = useState("");
   const [popup, setPopup] = useState<Popup>(null);
@@ -34,12 +34,14 @@ export function InventoryView({ admin, company, printedBy }: { admin: boolean; c
   async function request(body: Record<string, unknown>) {
     setData(await callInventory({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }));
   }
+  // A live update that fails to load keeps what is on screen; only the first load reports a problem.
+  const loaded = useRef(false);
   useEffect(() => {
     const controller = new AbortController();
     callInventory({ cache: "no-store", signal: controller.signal })
-      .then(setData, (e: Error) => { if (!controller.signal.aborted) setError(e.message); });
+      .then(result => { if (controller.signal.aborted) return; loaded.current = true; setData(result); }, (e: Error) => { if (!controller.signal.aborted && !loaded.current) setError(e.message); });
     return () => controller.abort();
-  }, []);
+  }, [liveKey]);
 
   async function save(event: FormEvent<HTMLFormElement>, extra: Record<string, unknown>) {
     event.preventDefault();

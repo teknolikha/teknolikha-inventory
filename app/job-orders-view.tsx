@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { EntryPopup } from "./entry-popup";
 import { ListTable, ListActions } from "./list-table";
 import { displayDate } from "../lib/document-format";
@@ -34,7 +34,8 @@ async function callJobOrders(init: RequestInit): Promise<JobOrderData> {
   return result;
 }
 
-export function JobOrdersView({ openRef, onOpenRef, admin, customers, organization, createCustomer, renderCustomerForm, customerError }: {
+export function JobOrdersView({ liveKey, openRef, onOpenRef, admin, customers, organization, createCustomer, renderCustomerForm, customerError }: {
+  liveKey: number;
   // The job order open in the address bar (/joborders/jo-001), and how to change it.
   openRef: string | null;
   onOpenRef: (ref: string | null) => void;
@@ -71,12 +72,14 @@ export function JobOrdersView({ openRef, onOpenRef, admin, customers, organizati
     onOpenRef(jobOrderReference(order).toLowerCase());
   }
 
+  // A live update that fails to load keeps what is on screen; only the first load reports a problem.
+  const loaded = useRef(false);
   useEffect(() => {
     const controller = new AbortController();
     callJobOrders({ cache: "no-store", signal: controller.signal })
-      .then(setData, (e: Error) => { if (!controller.signal.aborted) setError(e.message); });
+      .then(result => { if (controller.signal.aborted) return; loaded.current = true; setData(result); }, (e: Error) => { if (!controller.signal.aborted && !loaded.current) setError(e.message); });
     return () => controller.abort();
-  }, []);
+  }, [liveKey]);
 
   async function request(body: Record<string, unknown>, close = true) {
     setBusy(true);
