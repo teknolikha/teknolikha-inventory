@@ -245,7 +245,6 @@ async function saveItem(data: RecordInput) {
   if (sameName && sameName.id !== id) throw new AppAccessError(`An item named "${name}" already exists. Use a different name or edit that item.`);
   const values = {
     name,
-    description: text(data.description),
     itemType: text(data.itemType),
     tracksStock: data.tracksStock === true ? 1 : 0,
     stockQuantity: data.tracksStock === true ? Math.max(0, Math.min(1_000_000, Math.floor(Number(data.stockQuantity) || 0))) : 0,

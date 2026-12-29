@@ -481,3 +481,41 @@ html.dark .rich-text a { color: #b59cff; }
 @media (prefers-reduced-motion: reduce) {
   .home-rise, .home-logo, .home-drift, .home-drift-slow, .home-shimmer { animation: none; }
 }
+
+/* ---------- Loading screens (app/loading-screens.tsx) ---------- */
+@keyframes opening-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.06); } }
+@keyframes opening-slide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+@keyframes bone-shimmer { from { background-position: 150% 0; } to { background-position: -50% 0; } }
+@keyframes slow-show { from { opacity: 0; visibility: hidden; } to { opacity: 1; visibility: visible; } }
+/* A short wait first, so quick loads show nothing instead of a flicker. */
+.loading-appear { animation: ui-fade 250ms ease-out 180ms both; }
+.opening-logo { animation: opening-pulse 1.8s ease-in-out infinite; }
+.opening-line::before {
+  content: "";
+  display: block;
+  height: 100%;
+  width: 40%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--color-brand-strong), var(--color-brand-pink));
+  animation: opening-slide 1.3s ease-in-out infinite;
+}
+.bone {
+  border-radius: 0.375rem;
+  background: linear-gradient(100deg, #e8eaf2 40%, #f6f7fb 50%, #e8eaf2 60%) 0 0 / 200% 100%;
+  animation: bone-shimmer 1.6s linear infinite;
+}
+.bone.rounded-full { border-radius: 9999px; }
+.bone.rounded-xl { border-radius: 0.75rem; }
+html.dark .bone { background-image: linear-gradient(100deg, #2a3350 40%, #374163 50%, #2a3350 60%); }
+/* Takes no space until it shows, so nothing is left empty above the outline. */
+@keyframes slow-room { from { max-height: 0; } to { max-height: 8rem; } }
+.loading-slow { overflow: hidden; animation: slow-show 300ms ease-out 8s both, slow-room 300ms ease-out 8s both; }
+/* The app fades in where the opening screen was. */
+.app-enter { animation: ui-fade 280ms ease-out backwards; }
+@media (prefers-reduced-motion: reduce) {
+  .opening-logo, .opening-line::before, .bone { animation: none !important; }
+  .opening-line::before { width: 100%; }
+  /* The general rule removes delays; these two are waits, not motion. */
+  .loading-appear { animation-delay: 180ms !important; }
+  .loading-slow { animation-delay: 8s !important; }
+}

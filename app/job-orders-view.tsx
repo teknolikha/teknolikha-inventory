@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { PageOutline } from "./loading-screens";
 import { EntryPopup } from "./entry-popup";
 import { ListTable, ListActions } from "./list-table";
 import { displayDate } from "../lib/document-format";
@@ -49,6 +50,7 @@ export function JobOrdersView({ liveKey, openRef, onOpenRef, admin, customers, o
 }) {
   const [data, setData] = useState<JobOrderData>();
   const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
   const [popup, setPopup] = useState<Popup>(null);
   const [busy, setBusy] = useState(false);
   const [search, setSearch] = useState("");
@@ -79,7 +81,7 @@ export function JobOrdersView({ liveKey, openRef, onOpenRef, admin, customers, o
     callJobOrders({ cache: "no-store", signal: controller.signal })
       .then(result => { if (controller.signal.aborted) return; loaded.current = true; setData(result); }, (e: Error) => { if (!controller.signal.aborted && !loaded.current) setError(e.message); });
     return () => controller.abort();
-  }, [liveKey]);
+  }, [liveKey, attempt]);
 
   async function request(body: Record<string, unknown>, close = true) {
     setBusy(true);
@@ -181,7 +183,7 @@ export function JobOrdersView({ liveKey, openRef, onOpenRef, admin, customers, o
   }
 
   const nameOf = (o: JobOrder) => customerById.get(o.customerId)?.name ?? "Unknown customer";
-  if (!data) return <p role={error ? "alert" : "status"} className="text-sm">{error || "Loading job orders…"}</p>;
+  if (!data) return <PageOutline shape="table" label="job orders" error={error} attempt={attempt} onRetry={() => { setError(""); setAttempt(count => count + 1); }} />;
   const term = search.trim().toLocaleLowerCase();
   const rows = data.orders.filter(o => (statusFilter === "all" || o.status === statusFilter)
     && (!term || (jobOrderReference(o) + " " + nameOf(o) + " " + o.subject + " " + o.notes).toLocaleLowerCase().includes(term)));

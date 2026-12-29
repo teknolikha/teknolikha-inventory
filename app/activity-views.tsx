@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { PageOutline } from "./loading-screens";
 import type { AppSnapshot } from "../lib/invoice-data";
 import { purchaseReport } from "../lib/purchase-report";
 import { Pager, usePageSize } from "./list-table";
@@ -58,7 +59,7 @@ export function LogsView({ liveKey }: { liveKey: number }) {
       <Dates {...filters} change={change} />
       <label>Invoice or reference number<input type="search" className={field} maxLength={60} value={filters.q} onChange={e => change("q", e.target.value)} /></label>
     </div>
-    {!current ? <p role="status">Loading activity…</p> : current.error ? <div role="alert">{current.error} <button className={button} onClick={() => refresh(v => v + 1)}>Retry</button></div> :
+    {!current ? <PageOutline shape="rows" label="activity" attempt={version} onRetry={() => refresh(v => v + 1)} /> : current.error ? <div role="alert">{current.error} <button className={button} onClick={() => refresh(v => v + 1)}>Retry</button></div> :
       <div className={panel}><div className="list-table-scroll relative overflow-x-auto"><table aria-label="Transaction log" className={table + " min-w-[660px]"}>
         <thead><tr>{["Date and time (PH)", "User", "Transaction type", "Details", "Amount"].map(label => <th key={label}>{label}</th>)}</tr></thead>
         <tbody className="row-stagger">{current.data?.rows.map(row => <tr key={row.id}><td>{dateTime.format(new Date(row.createdAt))}</td><td>{row.actorName}</td><td>{row.action}</td><td>{row.reference}</td><td className="whitespace-nowrap">{row.amount === null ? "—" : money(row.amount)}</td></tr>)}</tbody>

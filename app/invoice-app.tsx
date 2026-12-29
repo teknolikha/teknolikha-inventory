@@ -39,6 +39,7 @@ import { AppPreferencesSync, AppearanceSettings } from "./app-preferences";
 import { useLocalSetting } from "../lib/local-setting";
 import type { AppSnapshot } from "../lib/invoice-data";
 import { discountLabel, displayDate, documentTotals, type DiscountType } from "../lib/document-format";
+import { LinesOutline } from "./loading-screens";
 import { pieceUnit, stockShortages, totalQuantity, unpackDescription } from "../lib/document-lines";
 import { isActiveOrder, orderStages } from "../lib/orders";
 import { WALK_IN_ID, WALK_IN_NAME } from "../lib/walk-in";
@@ -51,7 +52,7 @@ import { RewardsView } from "./rewards-view";
 import { loadDocumentLogo, showPrintablePdf } from "../lib/document-print";
 
 import { PdfTemplateSettings } from "./pdf-template-settings";
-import { handCash } from "../lib/cash";
+import { addDays, handCash, manilaDay } from "../lib/cash";
 import { WeeklyClosingView } from "./weekly-closing-view";
 import { PaymentsView } from "./payments-view";
 import { InventoryView } from "./inventory-view";
@@ -426,7 +427,7 @@ export default function InvoiceApp({ initialData, initialPath }: { initialData: 
     ? data.invoices.find((entry) => entry.id === modal.invoiceId) : undefined;
 
   return (
-    <div className={`min-h-screen bg-transparent text-slate-900 ${["invoices", "items", "rewards", "expenses"].includes(view) ? "w-full min-w-0 overflow-x-clip" : ""}`}>
+    <div className={`app-enter min-h-screen bg-transparent text-slate-900 ${["invoices", "items", "rewards", "expenses"].includes(view) ? "w-full min-w-0 overflow-x-clip" : ""}`}>
       <AppPreferencesSync />
       {mobileOpen ? <button className="fixed inset-0 z-30 bg-slate-950/25 lg:hidden" aria-label="Close navigation" onClick={() => setMobileOpen(false)} /> : null}
       <aside className={`fixed inset-y-0 left-0 z-40 overflow-y-auto flex w-[272px] flex-col bg-linear-to-b from-brand-strong to-brand-purple px-4 py-5 text-white transition-transform lg:translate-x-0 ${mobileOpen ? "translate-x-0" : "-translate-x-full"}`}>
@@ -487,8 +488,7 @@ export default function InvoiceApp({ initialData, initialPath }: { initialData: 
           {view === "items" ? <ItemsView items={data.items} onAdd={() => setModal({ kind: "item" })} onEdit={(id) => setModal({ kind: "item", id })} onDelete={(id) => mutate("deleteItem", { id }, "Item deleted")} /> : null}
           {missingDocument && <p role="alert" className="mb-3 flex flex-wrap items-center gap-3 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900">{view === "invoices" ? "Invoice" : "Quote"} {route.ref?.toUpperCase()} was not found. It may have been deleted.<button className="font-bold underline" onClick={() => goTo(view)}>Show all {view}</button></p>}
           {view === "quotes" ? <QuotesView onView={(number) => goTo("quotes", number)} onCopyLink={(quote) => copyLinkFromRow("quotes", quote)} quotes={data.quotes} customers={customerById} onAdd={() => setModal({ kind: "quote" })} onEdit={(id) => setModal({ kind: "quote", id })} onDelete={(id) => mutate("deleteQuote", { id }, "Quote deleted")} onApprove={(id) => mutate("saveQuote", quotePayload(data, id, "approved"), "Quote approved")} onConvert={(id) => mutate("convertQuote", { id }, "Quote converted into an invoice")} onPrint={(id) => { const q = data.quotes.find((entry) => entry.id === id); if (q) void outputDocument(q, "print"); }} onDownload={(id, format) => { const q = data.quotes.find((entry) => entry.id === id); if (q) void outputDocument(q, format === "png" ? "png" : "download"); }} /> : null}
-          {view === "invoices" ? <InvoicesView branches={data.branches.map(branch => branch.name)} onView={(number) => goTo("invoices", number)} onCopyLink={(invoice) => copyLinkFromRow("invoices", invoice)} focus={focus} onClearFocus={() => setFocus(null)} savedColumns={data.member.invoiceColumns} archived={data.archivedYears} admin={data.member.role === "admin"} busy={busy}
-            onArchive={(year, close) => mutate(close ? "archiveYear" : "reopenYear", { year }, close ? "Invoice year archived" : "Invoice year reopened")}
+          {view === "invoices" ? <InvoicesView branches={data.branches.map(branch => branch.name)} onView={(number) => goTo("invoices", number)} onCopyLink={(invoice) => copyLinkFromRow("invoices", invoice)} focus={focus} onClearFocus={() => setFocus(null)} savedColumns={data.member.invoiceColumns} archived={data.archivedYears} busy={busy}
             onStage={(invoice, stage) => void mutate("updateOrderProgress", { id: invoice.id, previous: invoice.orderProgress, stage }, "Order progress updated").then(saved => { if (saved && stage === "Ready for pickup") setReadyPrompt(invoice.id); })} onReadyMessage={(id) => void copyReadyMessage(id)} onMarkSent={(id) => mutate("markInvoiceSent", { id }, "Invoice marked as sent")} onDuplicate={(copyId) => setModal({ kind: "invoice", copyId })} onHistory={openHistory} invoices={data.invoices} customers={customerById} onAdd={() => setModal({ kind: "invoice" })} onEdit={(id) => setModal({ kind: "invoice", id })} onDelete={(id) => mutate("deleteInvoice", { id }, "Draft invoice deleted")} onVoid={(id) => mutate("voidInvoice", { id }, "Invoice voided")} onPayment={(id) => setModal({ kind: "payment", invoiceId: id })} onPrint={(id) => { const invoice = data.invoices.find((entry) => entry.id === id); if (invoice) void outputDocument(invoice, "print"); }} onDownload={(id, format) => { const invoice = data.invoices.find((entry) => entry.id === id); if (invoice) void outputDocument(invoice, format === "png" ? "png" : "download"); }} /> : null}
           {view === "rewards" && <RewardsView error={error} data={data} busy={busy} onRedeem={(payload) => mutate("redeemRewards", payload, "Rewards applied to invoice")} />}
           {view === "expenses" ? <ExpensesView team={data.member.role === "admin" ? data.users : undefined} expenses={data.expenses} categories={categoryById} onAdd={() => setModal({ kind: "expense" })} onEdit={(id) => setModal({ kind: "expense", id })} onDelete={(id) => mutate("deleteExpense", { id }, "Expense deleted")} /> : null}
@@ -608,7 +608,7 @@ function TodayPanel({ liveKey, data, todayKey, setView, onFocus }: { liveKey: nu
   const who = (customerId?: string | null) => customerId ? customerName(data.customers, customerId) : "—";
   const shown = 4;
   const more = (count: number) => count > shown ? <li className="px-3 py-1.5 text-xs font-semibold text-slate-400">and {count - shown} more</li> : null;
-  const box = (title: string, icon: ReactNode, count: number, total: string | null, action: () => void, body: ReactNode, empty: string, alert = false) =>
+  const box = (title: string, icon: ReactNode, count: number, total: string | null, action: () => void, body: ReactNode, empty: ReactNode, alert = false) =>
     <article className="flex min-w-0 flex-col rounded-2xl bg-white shadow-sm ring-1 ring-brand/12">
       <button type="button" onClick={action} className="flex items-center gap-2 border-b border-slate-100 px-4 py-3 text-left hover:bg-slate-50">
         {icon}<span className="min-w-0 flex-1"><span className="block text-sm font-bold text-slate-900">{title}</span>{total && <span className="block text-xs font-semibold text-slate-500">{total}</span>}</span>
@@ -631,14 +631,14 @@ function TodayPanel({ liveKey, data, todayKey, setView, onFocus }: { liveKey: nu
           () => onFocus(invoice.number, [invoice.id])))}{more(pickups.length)}</>, "Nothing to hand over today.", lateCount > 0)}
       {box("In production", <Hammer size={17} className="text-brand-strong" />, making.length, null, () => setView("production"),
         <>{making.slice(0, shown).map(card => row(card.id, who(card.customerId), <span className="text-slate-500">{card.invoiceId ? invoiceOf.get(card.invoiceId)?.number ?? "" : ""}</span>, () => setView("production")))}{more(making.length)}</>,
-        cards === null ? "Loading…" : "No cards in production.")}
+        cards === null ? <LinesOutline /> : "No cards in production.")}
       {box("Payments today", <ReceiptText size={17} className="text-emerald-600" />, paidToday.length, paidToday.length ? money(paidToday.reduce((sum, p) => sum + p.amount, 0)) : null, () => setView("payments"),
         <>{paidToday.slice(0, shown).map(payment => { const invoice = invoiceOf.get(payment.invoiceId);
           return row(payment.id, who(invoice?.customerId), <span className="font-semibold text-emerald-700">{money(payment.amount)} · {payment.method}</span>, () => invoice ? onFocus(invoice.number, [invoice.id]) : setView("payments")); })}{more(paidToday.length)}</>,
         "No payments yet today.")}
       {box("Low stock", <PackageX size={17} className="text-rose-600" />, low.length, null, () => setView("inventory"),
         <>{low.slice(0, shown).map(item => row(item.id, item.name, <span className="font-bold text-rose-700">{item.quantity <= 0 ? "Out" : `${Number(item.quantity.toFixed(2))} ${item.unit} left`}</span>, () => setView("inventory")))}{more(low.length)}</>,
-        stock === null ? "Loading…" : "Everything is stocked.", true)}
+        stock === null ? <LinesOutline /> : "Everything is stocked.", true)}
     </div>
   </section>;
 }
@@ -844,18 +844,17 @@ function ItemsView({ items, onAdd, onEdit, onDelete }: { items: Item[]; onAdd: (
   const [type, setType] = useState("");
   const types = itemTypes(items);
   const term = search.trim().toLocaleLowerCase();
-  const rows = items.filter(i => (showArchived || i.isActive) && (!type || i.itemType.trim() === type) && (!term || [i.name, i.itemType, i.description].join(" ").toLocaleLowerCase().includes(term)));
+  const rows = items.filter(i => (showArchived || i.isActive) && (!type || i.itemType.trim() === type) && (!term || [i.name, i.itemType].join(" ").toLocaleLowerCase().includes(term)));
   if (!items.length) return <EmptyState title="Add your first item" detail="Items and services make quotes and invoices much faster to prepare." action={<button onClick={onAdd} className={primaryButton}><Plus size={16} /> New item</button>} />;
   return <div className="min-w-0 space-y-3">
     <div className="flex flex-wrap items-end gap-3">
-      <label className="min-w-[min(100%,18rem)] flex-[1_1_18rem] text-xs font-semibold">Search items<input type="search" className={inputClass} placeholder="Name, type or description" value={search} onChange={e => setSearch(e.target.value)} /></label>
+      <label className="min-w-[min(100%,18rem)] flex-[1_1_18rem] text-xs font-semibold">Search items<input type="search" className={inputClass} placeholder="Name or type" value={search} onChange={e => setSearch(e.target.value)} /></label>
       {types.length > 0 && <label className="text-xs font-semibold">Type<select className={inputClass} value={type} onChange={e => setType(e.target.value)}><option value="">All types</option>{types.map(entry => <option key={entry} value={entry}>{entry}</option>)}</select></label>}
       <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={showArchived} onChange={e => setShowArchived(e.target.checked)} />Show archived</label>
     </div>
     <ListTable swipeable label="Items" rows={rows} columns={[
     { label: "Item name", value: i => i.name, render: i => <button className="font-semibold text-blue-700 hover:underline" onClick={() => onEdit(i.id)}>{i.name}</button> },
     { label: "Type", value: i => i.itemType },
-    { label: "Description", value: i => i.description },
     { label: "Stock", value: i => i.tracksStock ? i.stockQuantity : -1, render: i => i.tracksStock ? <span className={i.stockQuantity > 0 ? "font-semibold text-slate-900" : "font-semibold text-rose-600"}>{i.stockQuantity > 0 ? i.stockQuantity.toLocaleString("en-PH") : i.stockQuantity < 0 ? `Out of stock (${i.stockQuantity})` : "Out of stock"}</span> : <span className="text-slate-400">—</span>, numeric: true },
     { label: "Unit", value: i => i.unit },
     { label: "Selling price", value: i => i.sellingPrice, render: i => money(i.sellingPrice), numeric: true },
@@ -941,16 +940,15 @@ function withPickupLocation(columns: InvoiceColumn[] | null) {
   return at < 0 ? [...columns, "pickupBranch" as const] : [...columns.slice(0, at + 1), "pickupBranch" as const, ...columns.slice(at + 1)];
 }
 
-function InvoicesView({ branches, onReadyMessage, onView, onCopyLink, focus, onClearFocus, savedColumns, archived, admin, busy, onArchive, onStage, onMarkSent, onDuplicate, onHistory, invoices, customers, onAdd, onEdit, onDelete, onVoid, onPayment, onPrint, onDownload }: {
+function InvoicesView({ branches, onReadyMessage, onView, onCopyLink, focus, onClearFocus, savedColumns, archived, busy, onStage, onMarkSent, onDuplicate, onHistory, invoices, customers, onAdd, onEdit, onDelete, onVoid, onPayment, onPrint, onDownload }: {
   branches: string[];
   onReadyMessage: (id: string) => void;
   onView: (number: string) => void;
   onCopyLink: (invoice: Invoice) => Promise<boolean>;
   focus: { label: string; ids: string[] } | null; onClearFocus: () => void;
   savedColumns: InvoiceColumn[] | null;
-  archived: number[]; admin: boolean; busy: boolean;
+  archived: number[]; busy: boolean;
   onStage: (invoice: Invoice, stage: string) => void;
-  onArchive: (year: number, close: boolean) => void;
   onMarkSent: (id: string) => void; onDuplicate: (id: string) => void; onHistory: (id: string) => void; invoices: Invoice[]; customers: Map<string, Customer>; onAdd: () => void; onEdit: (id: string) => void; onDelete: (id: string) => void; onVoid: (id: string) => void; onPayment: (id: string) => void; onPrint: (id: string) => void; onDownload: (id: string, format?: "pdf" | "png") => void }) {
   // Columns and sorting are remembered in this browser only. Columns saved to the account earlier are the
   // starting point until they are changed here. Columns that no longer exist are ignored.
@@ -965,21 +963,18 @@ function InvoicesView({ branches, onReadyMessage, onView, onCopyLink, focus, onC
   const [requestedSort, setSort] = useLocalSetting("teknolikha.invoices.sort", DEFAULT_INVOICE_SORT, invoiceSort);
   const sort = selected.includes(requestedSort.key) ? requestedSort : { key: visibleColumns[0][0], ascending: true };
   const [search, setSearch] = useState("");
-  const [scope, setScope] = useState("active");
   const [stage, setStage] = useState("");
   // "" = every location, "none" = invoices with no pickup location set.
   const [location, setLocation] = useState("");
   const locations = [...new Set([...branches, ...invoices.map(invoice => invoice.pickupBranch).filter(Boolean)])].sort();
-  const years = [...new Set([...archived, ...invoices.map(i => Number(i.invoiceDate.slice(0, 4)))])].sort((a,b) => b-a);
-  const selectedYear = Number(scope);
-  const isArchived = archived.includes(selectedYear);
   const term = search.trim().toLocaleLowerCase();
 
   const nameOf = (invoice: Invoice) => customers.get(invoice.customerId)?.name || "Deleted customer";
   const balanceOf = (invoice: Invoice) => Math.max(0, invoice.total - invoice.paidAmount);
   const filtered = invoices.filter(invoice =>
     (!focus || focus.ids.includes(invoice.id)) &&
-    (scope === "all" || (scope === "active" ? isActiveOrder(invoice, archived) : invoice.invoiceDate.slice(0, 4) === scope)) &&
+    // Finished invoices of an archived year stay out of the list, but searching still finds them.
+    (Boolean(focus || term) || isActiveOrder(invoice, archived)) &&
     (!stage || (invoice.status !== "void" && stage === invoice.orderProgress)) &&
     (!location || (location === "none" ? !invoice.pickupBranch : invoice.pickupBranch === location)) &&
     (filter === "all" || (filter === "unpaid" ? invoice.status !== "void" && balanceOf(invoice) > 0 : invoice.status === filter)) &&
@@ -999,13 +994,6 @@ function InvoicesView({ branches, onReadyMessage, onView, onCopyLink, focus, onC
     {focus && <p className="flex flex-wrap items-center gap-3 rounded-xl bg-sky-50 px-3 py-2 text-sm text-sky-900">Showing: {focus.label}<button className="font-bold underline" onClick={onClearFocus}>Show all</button></p>}
     <div className="flex flex-wrap items-end gap-2">
     <label className="min-w-[min(100%,18rem)] flex-[1_1_18rem] text-xs font-semibold">Search invoices<input type="search" placeholder="Customer name or invoice number" className={inputClass} value={search} onChange={e => setSearch(e.target.value)} /></label>
-    <label className="text-xs font-semibold">Invoice year<select className={inputClass} value={scope} onChange={e => setScope(e.target.value)}>
-      <option value="active">Active invoices</option><option value="all">All years</option>
-      {years.map(year => <option key={year} value={year}>{year}{archived.includes(year) ? " · Archived" : ""}</option>)}
-    </select></label>
-    {admin && selectedYear > 0 && <button disabled={busy} className={secondaryButton} onClick={() => {
-      if (window.confirm(isArchived ? `Reopen ${selectedYear} in the active invoice list?` : `Archive ${selectedYear}? Unpaid invoices and unfinished orders stay active. All records are kept.`)) onArchive(selectedYear, !isArchived);
-    }}>{isArchived ? "Reopen year" : "Archive year"}</button>}
     <label className="text-xs font-semibold">Order progress<select className={stage ? `mt-1.5 block rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-semibold ${orderStageColor(stage)}` : inputClass} value={stage} onChange={e => setStage(e.target.value)}>
       <option value="" className="bg-white text-slate-900">All stages</option>{["Untracked", ...orderStages].map(value => <option key={value} className={orderStageColor(value)}>{value}</option>)}
     </select></label>
@@ -1044,7 +1032,7 @@ function InvoicesView({ branches, onReadyMessage, onView, onCopyLink, focus, onC
     {!invoices.length ? (
       <EmptyState title="No invoices yet" detail="Create your first invoice directly, or turn an approved quote into one." action={<button onClick={onAdd} className={primaryButton}><Plus size={16} /> New invoice</button>} />
     ) : !visibleInvoices.length ? (
-      <EmptyState title="No matching invoices" detail="Try another name, invoice number, year or status." action={<button onClick={() => { setSearch(""); setStage(""); setScope("all"); setFilter("all"); }} className={secondaryButton}>Show all invoices</button>} />
+      <EmptyState title="No matching invoices" detail="Try another name, invoice number or status." action={<button onClick={() => { setSearch(""); setStage(""); setLocation(""); setFilter("all"); }} className={secondaryButton}>Show all invoices</button>} />
     ) : <div role="region" aria-label="Scrollable invoice list" tabIndex={0} className="list-table-scroll relative w-full min-w-0 max-w-full overflow-x-auto overscroll-x-contain rounded-xl border border-slate-200 bg-white">
       <table aria-label="Invoices" style={{ minWidth: visibleColumns.length * 106 + 60 }} className="w-full border-collapse text-left text-xs text-slate-700">
         <thead className="border-b border-slate-200 bg-slate-50 text-[10px] text-slate-600">
@@ -1206,7 +1194,7 @@ function PasswordSettings({ error, busy, onSave }: {
 
 function CustomerForm({ customer, busy, onSave }: { customer?: Customer; busy: boolean; onSave: (payload: Record<string, unknown>) => void }) {
   const [form, setForm] = useState({ id: customer?.id || "", name: customer?.name || "", contactName: customer?.contactName || "", email: customer?.email || "", phone: customer?.phone || "", billingAddress: customer?.billingAddress || "", tin: customer?.tin || "", rewardsActive: customer?.rewardsActive ?? false, paymentTerms: customer?.paymentTerms || "Due on receipt", isActive: customer?.isActive !== 0 });
-  return <form onSubmit={(event) => { event.preventDefault(); onSave(form); }} className="space-y-4"><div className="grid gap-4 sm:grid-cols-2"><Field label="Name or company name"><input autoFocus required className={inputClass} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} /></Field><Field label="Contact person" optional><input className={inputClass} value={form.contactName} onChange={(event) => setForm({ ...form, contactName: event.target.value })} /></Field></div>{/* A new customer only needs a name; these details can be filled in later with Edit customer. */}
+  return <form onSubmit={(event) => { event.preventDefault(); onSave(form); }} className="space-y-4"><div className="grid gap-4 sm:grid-cols-2"><Field label="Name or company name"><input autoFocus required autoCapitalize="characters" className={inputClass + " uppercase"} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} /></Field><Field label="Contact person" optional><input className={inputClass} value={form.contactName} onChange={(event) => setForm({ ...form, contactName: event.target.value })} /></Field></div>{/* A new customer only needs a name; these details can be filled in later with Edit customer. */}
     {customer && <><div className="grid gap-4 sm:grid-cols-2"><Field label="Email" optional><input type="email" className={inputClass} value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} /></Field><Field label="Phone" optional><input className={inputClass} value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} /></Field></div><Field label="Billing address" optional><textarea className={inputClass} rows={2} value={form.billingAddress} onChange={(event) => setForm({ ...form, billingAddress: event.target.value })} /></Field><div className="grid gap-4 sm:grid-cols-2"><Field label="TIN" optional><input className={inputClass} value={form.tin} onChange={(event) => setForm({ ...form, tin: event.target.value })} /></Field><Field label="Payment terms"><input className={inputClass} value={form.paymentTerms} onChange={(event) => setForm({ ...form, paymentTerms: event.target.value })} /></Field></div></>}
     <fieldset><legend className="mb-2 text-sm font-semibold">TEKNOLIKHA Rewards</legend><div className="flex gap-5">{[false, true].map(active => <label key={String(active)} className="flex items-center gap-2 text-sm"><input type="radio" name="rewards" checked={form.rewardsActive === active} onChange={() => setForm({ ...form, rewardsActive: active })} />{active ? "Active" : "Inactive"}</label>)}</div></fieldset><label className="flex items-center gap-2 text-sm font-semibold text-slate-600"><input type="checkbox" checked={form.isActive} onChange={(event) => setForm({ ...form, isActive: event.target.checked })} className="h-4 w-4 rounded border-slate-300 text-brand focus:ring-brand" />Active customer</label><div className="flex justify-end border-t border-slate-100 pt-5"><button disabled={busy} className={primaryButton}>{busy ? "Saving…" : customer ? "Save changes" : "Create customer"}</button></div></form>;
 }
@@ -1218,11 +1206,11 @@ function itemTypes(items: Item[]) {
 
 function ItemForm({ item, catalog, busy, onSave }: { item?: Item; catalog: Item[]; busy: boolean; onSave: (payload: Record<string, unknown>) => void }) {
   const types = itemTypes(catalog);
-  const [form, setForm] = useState({ id: item?.id || "", name: item?.name || "", description: item?.description || "", itemType: item?.itemType || "", tracksStock: item?.tracksStock === 1, stockQuantity: item?.stockQuantity ?? 0, unit: item?.unit || "pc", sellingPrice: item && item.sellingPrice > 0 ? String(item.sellingPrice / 100) : "", isActive: item?.isActive !== 0 });
+  const [form, setForm] = useState({ id: item?.id || "", name: item?.name || "", itemType: item?.itemType || "", tracksStock: item?.tracksStock === 1, stockQuantity: item?.stockQuantity ?? 0, unit: item?.unit || "pc", sellingPrice: item && item.sellingPrice > 0 ? String(item.sellingPrice / 100) : "", isActive: item?.isActive !== 0 });
   const nameKey = form.name.trim().toLocaleLowerCase();
   const duplicate = nameKey ? catalog.find(entry => entry.id !== form.id && entry.name.trim().toLocaleLowerCase() === nameKey) : undefined;
   const price = Number(form.sellingPrice);
-  return <form onSubmit={(event) => { event.preventDefault(); if (!duplicate && price > 0) onSave({ ...form, sellingPrice: price }); }} className="space-y-4"><div className="grid gap-4 sm:grid-cols-2"><Field label="Item name"><input autoFocus required aria-invalid={Boolean(duplicate)} className={inputClass + (duplicate ? " border-rose-400 focus:border-rose-500 focus:ring-rose-500/15" : "")} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />{duplicate && <span role="alert" className="mt-1 block text-xs font-semibold text-rose-600">An item named &quot;{duplicate.name}&quot; already exists{duplicate.isActive ? "" : " (archived)"}.</span>}</Field><Field label="Type" optional><input className={inputClass} list="item-types" value={form.itemType} onChange={(event) => setForm({ ...form, itemType: event.target.value })} placeholder="e.g. T-shirt, Jersey, Service" /><datalist id="item-types">{types.map(type => <option key={type} value={type} />)}</datalist></Field></div><Field label="Description" optional><textarea className={inputClass} rows={3} value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} /></Field><div className="grid gap-4 sm:grid-cols-2"><Field label="Unit"><input required className={inputClass} value={form.unit} onChange={(event) => setForm({ ...form, unit: event.target.value })} placeholder="pc, hour, box" /></Field><Field label="Selling price (PHP)"><input required min="0.01" step="0.01" type="number" inputMode="decimal" placeholder="0.00" className={inputClass} value={form.sellingPrice} onChange={(event) => setForm({ ...form, sellingPrice: event.target.value })} /></Field></div><label className="flex items-center gap-2 text-sm font-semibold text-slate-600"><input type="checkbox" checked={form.isActive} onChange={(event) => setForm({ ...form, isActive: event.target.checked })} className="h-4 w-4 rounded border-slate-300 text-brand focus:ring-brand" />Available to use</label><div className="space-y-3 rounded-xl bg-slate-50 p-3"><label className="flex items-center gap-2 text-sm font-semibold text-slate-600"><input type="checkbox" checked={form.tracksStock} onChange={(event) => setForm({ ...form, tracksStock: event.target.checked })} className="h-4 w-4 rounded border-slate-300 text-brand focus:ring-brand" />Has stock <span className="font-normal text-slate-400">(ready-made items such as T-shirts)</span></label>{form.tracksStock && <Field label={`Available stock (${form.unit || "pc"})`}><input required min="0" step="1" type="number" inputMode="numeric" className={inputClass} value={form.stockQuantity} onChange={(event) => setForm({ ...form, stockQuantity: Math.max(0, Math.floor(Number(event.target.value) || 0)) })} /></Field>}</div><div className="flex justify-end border-t border-slate-100 pt-5"><button disabled={busy || Boolean(duplicate)} className={primaryButton}>{busy ? "Saving…" : item ? "Save changes" : "Create item"}</button></div></form>;
+  return <form onSubmit={(event) => { event.preventDefault(); if (!duplicate && price > 0) onSave({ ...form, sellingPrice: price }); }} className="space-y-4"><div className="grid gap-4 sm:grid-cols-2"><Field label="Item name"><input autoFocus required aria-invalid={Boolean(duplicate)} className={inputClass + (duplicate ? " border-rose-400 focus:border-rose-500 focus:ring-rose-500/15" : "")} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />{duplicate && <span role="alert" className="mt-1 block text-xs font-semibold text-rose-600">An item named &quot;{duplicate.name}&quot; already exists{duplicate.isActive ? "" : " (archived)"}.</span>}</Field><Field label="Type" optional><input className={inputClass} list="item-types" value={form.itemType} onChange={(event) => setForm({ ...form, itemType: event.target.value })} placeholder="e.g. T-shirt, Jersey, Service" /><datalist id="item-types">{types.map(type => <option key={type} value={type} />)}</datalist></Field></div><div className="grid gap-4 sm:grid-cols-2"><Field label="Unit"><input required className={inputClass} value={form.unit} onChange={(event) => setForm({ ...form, unit: event.target.value })} placeholder="pc, hour, box" /></Field><Field label="Selling price (PHP)"><input required min="0.01" step="0.01" type="number" inputMode="decimal" placeholder="0.00" className={inputClass} value={form.sellingPrice} onChange={(event) => setForm({ ...form, sellingPrice: event.target.value })} /></Field></div><label className="flex items-center gap-2 text-sm font-semibold text-slate-600"><input type="checkbox" checked={form.isActive} onChange={(event) => setForm({ ...form, isActive: event.target.checked })} className="h-4 w-4 rounded border-slate-300 text-brand focus:ring-brand" />Available to use</label><div className="space-y-3 rounded-xl bg-slate-50 p-3"><label className="flex items-center gap-2 text-sm font-semibold text-slate-600"><input type="checkbox" checked={form.tracksStock} onChange={(event) => setForm({ ...form, tracksStock: event.target.checked })} className="h-4 w-4 rounded border-slate-300 text-brand focus:ring-brand" />Has stock <span className="font-normal text-slate-400">(ready-made items such as T-shirts)</span></label>{form.tracksStock && <Field label={`Available stock (${form.unit || "pc"})`}><input required min="0" step="1" type="number" inputMode="numeric" className={inputClass} value={form.stockQuantity} onChange={(event) => setForm({ ...form, stockQuantity: Math.max(0, Math.floor(Number(event.target.value) || 0)) })} /></Field>}</div><div className="flex justify-end border-t border-slate-100 pt-5"><button disabled={busy || Boolean(duplicate)} className={primaryButton}>{busy ? "Saving…" : item ? "Save changes" : "Create item"}</button></div></form>;
 }
 
 type CreateEntry = (
@@ -1339,7 +1327,8 @@ function DocumentForm({ onOpened, createEntry, error, kind, document, data, sour
     terms: document?.terms ?? savedTemplate(isQuote ? "Quote" : "Invoice", data.organization.pdfTemplates).terms,
     status: creatingInvoice ? "sent" : document?.status || "draft",
     orderSource: invoice?.orderSource || "Unspecified",
-    pickupDate: invoice?.pickupDate || "",
+    // New invoices (and duplicates) suggest a week from today; it can be changed or cleared.
+    pickupDate: creatingInvoice ? addDays(manilaDay(), 7) : invoice?.pickupDate || "",
     // New invoices start at the creator's own branch.
     pickupBranch: invoice?.id ? invoice.pickupBranch || "" : invoice?.pickupBranch || data.branches.find(branch => branch.id === data.member.branchId)?.name || "",
     quoteId: !isQuote ? invoice?.quoteId || "" : "",

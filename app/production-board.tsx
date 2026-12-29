@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import { PageOutline } from "./loading-screens";
 import { CalendarClock, ChevronLeft, ChevronRight, CircleCheck, ClipboardList, Eye, FileText, Image as ImageIcon, Pencil, Plus, Printer, Search, Trash2, UserRound } from "lucide-react";
 import type { AppSnapshot } from "../lib/invoice-data";
 import { orderStages } from "../lib/orders";
 import { EntryPopup } from "./entry-popup";
-import { RichTextEditor, RichTextView, firstPicture, markdownPreview, markdownToHtml, pictureCount } from "./rich-text-editor";
+import { RichTextEditor, RichTextView, firstPicture, smallPicture, markdownPreview, markdownToHtml, pictureCount } from "./rich-text-editor";
 import { OrderTable, SizeSummary } from "./job-order-table";
 import { jobOrderReference, jobOrderStatusLabel, type JobOrderStatus } from "../lib/job-orders";
 import { displayDate } from "../lib/document-format";
@@ -106,6 +107,7 @@ export function ProductionBoard({ liveKey, company, memberName, invoices, invoic
   const [viewingOrder, setViewingOrder] = useState<JobOrder | null>(null);
   const [viewingCard, setViewingCard] = useState<Card | null>(null);
   const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [formError, setFormError] = useState("");
@@ -129,7 +131,7 @@ export function ProductionBoard({ liveKey, company, memberName, invoices, invoic
       })
       .catch((e: Error) => { if (!controller.signal.aborted && !loaded.current) setError(e.message); });
     return () => controller.abort();
-  }, [liveKey]);
+  }, [liveKey, attempt]);
 
   useEffect(() => {
     if (!cards || !openCardId) return;
@@ -187,14 +189,14 @@ export function ProductionBoard({ liveKey, company, memberName, invoices, invoic
   }
 
   async function remove() {
-    if (!draft?.id || !window.confirm("Remove this card from the board? The invoice is not changed.")) return;
+    if (!draft?.id || !window.confirm("Remove this card from the board? Its photos are deleted too and cannot be recovered. The invoice is not changed.")) return;
     setBusy(true); setFormError("");
     try { await send({ action: "delete", id: draft.id }, false); setDraft(null); }
     catch (e) { setFormError(e instanceof Error ? e.message : "Unable to remove the card."); }
     finally { setBusy(false); }
   }
 
-  if (!cards) return <p role={error ? "alert" : "status"} className="text-sm">{error || "Loading production board…"}</p>;
+  if (!cards) return <PageOutline shape="board" label="production board" error={error} attempt={attempt} onRetry={() => { setError(""); setAttempt(count => count + 1); }} />;
 
   const term = search.trim().toLocaleLowerCase();
   const today = manilaToday();
@@ -314,7 +316,7 @@ export function ProductionBoard({ liveKey, company, memberName, invoices, invoic
                 className={`group relative overflow-hidden rounded-xl bg-white shadow-[0_1px_2px_rgba(15,23,42,.08)] ring-1 transition hover:-translate-y-px hover:shadow-md ${late ? "ring-rose-300" : "ring-slate-200 hover:ring-slate-300"} ${dragging === card.id ? "rotate-1 opacity-40" : ""}`}>
                 {cover && <button type="button" tabIndex={-1} aria-hidden onClick={() => openCard(card)} className="block w-full">
                   {/* eslint-disable-next-line @next/next/no-img-element -- signed-in pictures from our own API */}
-                  <img src={cover} alt="" loading="lazy" className="h-28 w-full object-cover" />
+                  <img src={smallPicture(cover)} alt="" loading="lazy" className="h-28 w-full object-cover" />
                 </button>}
                 <div className="p-3">
                   <button type="button" onClick={() => openCard(card)}

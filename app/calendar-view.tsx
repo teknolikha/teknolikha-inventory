@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { PageOutline } from "./loading-screens";
 import { CalendarClock, ChevronLeft, ChevronRight, PackageCheck, PartyPopper, TriangleAlert, Wallet } from "lucide-react";
 import type { AppSnapshot } from "../lib/invoice-data";
 import { displayDate } from "../lib/document-format";
@@ -67,6 +68,7 @@ export function CalendarView({ liveKey, invoices, customers, onOpenInvoice, onOp
   const [orders, setOrders] = useState<CalendarOrder[]>();
   const [holidays, setHolidays] = useState<Holiday[]>([]);
   const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
   const [month, setMonth] = useState(today.slice(0, 7));
   const [selected, setSelected] = useState(today);
   const [hidden, setHidden] = useLocalSetting("teknolikha.calendar.hidden", NO_KINDS, hiddenKinds);
@@ -86,7 +88,7 @@ export function CalendarView({ liveKey, invoices, customers, onOpenInvoice, onOp
       })
       .catch((e: Error) => { if (!controller.signal.aborted && !loaded.current) setError(e.message); });
     return () => controller.abort();
-  }, [liveKey]);
+  }, [liveKey, attempt]);
 
   // entriesByDate follows the filters; allEntries feeds the month totals and "Coming up".
   const { entriesByDate, allEntries } = useMemo(() => {
@@ -158,7 +160,7 @@ export function CalendarView({ liveKey, invoices, customers, onOpenInvoice, onOp
     setHidden(hidden.includes(kind) ? hidden.filter(entry => entry !== kind) : [...hidden, kind]);
   }
 
-  if (!orders) return <p role={error ? "alert" : "status"} className="text-sm">{error || "Loading calendar…"}</p>;
+  if (!orders) return <PageOutline shape="calendar" label="calendar" error={error} attempt={attempt} onRetry={() => { setError(""); setAttempt(count => count + 1); }} />;
   const selectedEntries = entriesByDate.get(selected) ?? [];
   const selectedHolidays = holidaysByDate.get(selected) ?? [];
 

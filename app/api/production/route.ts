@@ -1,10 +1,11 @@
 import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { auth } from "@/auth";
 import { getDb, withWriteTransaction } from "../../../db";
-import { activityLogs, customers, invoices, jobOrders, productionCards, productionImages, users } from "../../../db/schema";
+import { activityLogs, customers, invoices, jobOrders, productionCards, users } from "../../../db/schema";
 import { AppAccessError, ensureMember, requireAdmin } from "../../../lib/invoice-data";
 import { orderStages } from "../../../lib/orders";
 import { notifyPeople } from "../../../lib/notifications";
+import { deletePicturesOf } from "../../../lib/production-images";
 
 // Production Board: cards move Queued → Ready → In production → Ready for pickup → Picked up (shown as "Done").
 // A card linked to an invoice keeps the invoice's order progress in step, both ways.
@@ -35,8 +36,7 @@ async function removeOldDoneCards() {
       AND (CASE WHEN i.order_progress IN ('Queued', 'Ready', 'In production', 'Ready for pickup', 'Picked up') THEN i.order_progress ELSE c.stage END) = 'Picked up'
       AND GREATEST(c.updated_at, COALESCE(i.updated_at::timestamptz, c.updated_at)) < now() - make_interval(days => ${DONE_KEEP_DAYS})
     RETURNING c.details`);
-  const pictures = removed.rows.flatMap(row => [...String((row as { details?: string }).details ?? "").matchAll(/\/api\/production\/images\/([0-9a-f-]{36})/g)].map(match => match[1]));
-  if (pictures.length) await db.delete(productionImages).where(and(eq(productionImages.organizationId, ORGANIZATION_ID), inArray(productionImages.id, pictures)));
+  await deletePicturesOf(removed.rows.map(row => String((row as { details?: string }).details ?? "")), ORGANIZATION_ID);
 }
 
 async function list() {
@@ -155,8 +155,9 @@ export async function POST(request: Request) {
         await syncInvoice(card.invoiceId, body.stage);
       } else if (body.action === "delete") {
         await requireAdmin(member);
-        // Removes the card only; the invoice and its order progress stay as they are.
-        await db.delete(productionCards).where(own(String(body.id)));
+        // Removes the card and its pictures; the invoice and its order progress stay as they are.
+        const removed = await db.delete(productionCards).where(own(String(body.id))).returning();
+        await deletePicturesOf(removed.map(card => card.details), ORGANIZATION_ID);
       } else {
         throw new AppAccessError("Unknown production board action.");
       }

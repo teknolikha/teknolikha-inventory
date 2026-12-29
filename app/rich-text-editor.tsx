@@ -15,34 +15,50 @@ import {
 // Pictures (toolbar, paste or drop) are shrunk in the browser, uploaded, then linked in the text.
 
 const MAX_SIDE = 1600;
+// Card covers on the board are small, so they get their own copy.
+const SMALL_SIDE = 480;
 const STYLES = [["0", "Normal text"], ["1", "Heading 1"], ["2", "Heading 2"], ["3", "Heading 3"], ["4", "Heading 4"], ["5", "Heading 5"], ["6", "Heading 6"]] as const;
 
 // Shrinks big photos so descriptions load quickly. GIFs keep their animation.
-async function shrink(file: File) {
+async function shrink(file: File): Promise<{ dataUrl: string; smallUrl: string }> {
   const original = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
     reader.onerror = () => reject(new Error("Unable to read that picture."));
     reader.readAsDataURL(file);
   });
-  if (file.type === "image/gif") return original;
   const picture = await new Promise<HTMLImageElement>((resolve, reject) => {
     const element = new window.Image();
     element.onload = () => resolve(element);
     element.onerror = () => reject(new Error("That file is not a picture."));
     element.src = original;
   });
+  const smallUrl = smallCopy(picture);
+  if (file.type === "image/gif") return { dataUrl: original, smallUrl };
   const scale = Math.min(1, MAX_SIDE / Math.max(picture.width, picture.height));
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(picture.width * scale);
   canvas.height = Math.round(picture.height * scale);
   canvas.getContext("2d")!.drawImage(picture, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL(file.type === "image/png" ? "image/png" : "image/jpeg", 0.85);
+  return { dataUrl: canvas.toDataURL(file.type === "image/png" ? "image/png" : "image/jpeg", 0.85), smallUrl };
+}
+
+// At most 480px wide and never taller than wide: covers only show the middle. Transparent parts become white.
+function smallCopy(picture: HTMLImageElement) {
+  const side = Math.min(picture.height, picture.width);
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.min(SMALL_SIDE, picture.width));
+  canvas.height = Math.max(1, Math.round(canvas.width * side / picture.width));
+  const context = canvas.getContext("2d")!;
+  context.fillStyle = "#fff";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(picture, 0, (picture.height - side) / 2, picture.width, side, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL("image/jpeg", 0.8);
 }
 
 async function upload(file: File) {
   const response = await fetch("/api/production/images", {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dataUrl: await shrink(file) }),
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(await shrink(file)),
   });
   const result = await response.json();
   if (!response.ok) throw new Error(result.error || "Unable to add the picture.");
@@ -236,3 +252,5 @@ export function markdownPreview(markdown: string) {
 export const pictureCount = (markdown: string) => (markdown.match(/!\[[^\]]*\]\([^)]*\)/g) ?? []).length;
 // The first picture in a description, used as the card's cover.
 export const firstPicture = (markdown: string) => /!\[[^\]]*\]\(([^)\s]+)/.exec(markdown)?.[1];
+// The small copy of an uploaded picture; pictures from elsewhere stay as they are.
+export const smallPicture = (url: string) => /^\/api\/production\/images\/[\w-]+$/.test(url) ? url + "?small=1" : url;

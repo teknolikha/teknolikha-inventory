@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { PageOutline } from "./loading-screens";
 import { Printer } from "lucide-react";
 import { printInventory, type PrintCompany } from "./inventory-print";
 import { EntryPopup } from "./entry-popup";
@@ -26,6 +27,7 @@ async function callInventory(init: RequestInit): Promise<InventoryData> {
 export function InventoryView({ liveKey, admin, company, printedBy }: { liveKey: number; admin: boolean; company: PrintCompany; printedBy: string }) {
   const [data, setData] = useState<InventoryData>();
   const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
   const [popup, setPopup] = useState<Popup>(null);
   const [busy, setBusy] = useState(false);
   const [search, setSearch] = useState("");
@@ -41,7 +43,7 @@ export function InventoryView({ liveKey, admin, company, printedBy }: { liveKey:
     callInventory({ cache: "no-store", signal: controller.signal })
       .then(result => { if (controller.signal.aborted) return; loaded.current = true; setData(result); }, (e: Error) => { if (!controller.signal.aborted && !loaded.current) setError(e.message); });
     return () => controller.abort();
-  }, [liveKey]);
+  }, [liveKey, attempt]);
 
   async function save(event: FormEvent<HTMLFormElement>, extra: Record<string, unknown>) {
     event.preventDefault();
@@ -59,7 +61,7 @@ export function InventoryView({ liveKey, admin, company, printedBy }: { liveKey:
   }
   function open(next: Popup) { setError(""); setPopup(next); }
 
-  if (!data) return <p role={error ? "alert" : "status"} className="text-sm">{error || "Loading inventory…"}</p>;
+  if (!data) return <PageOutline shape="table" label="inventory" error={error} attempt={attempt} onRetry={() => { setError(""); setAttempt(count => count + 1); }} />;
   const term = search.trim().toLocaleLowerCase();
   const rows = data.items.filter(s => (!lowOnly || isLow(s)) && (!term || (s.name + " " + s.category).toLocaleLowerCase().includes(term)));
   const lowCount = data.items.filter(isLow).length;

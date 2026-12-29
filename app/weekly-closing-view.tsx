@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { PageOutline } from "./loading-screens";
 import { ChevronLeft, ChevronRight, CircleCheck } from "lucide-react";
 import { addDays, weekEndOf } from "../lib/cash";
 import { displayDate } from "../lib/document-format";
@@ -19,6 +20,7 @@ export function WeeklyClosingView({ liveKey, onChanged }: { liveKey: number; onC
   const [report, setReport] = useState<ClosingReport>();
   const [week, setWeek] = useState("");
   const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -32,7 +34,7 @@ export function WeeklyClosingView({ liveKey, onChanged }: { liveKey: number; onC
       })
       .catch((e: Error) => { if (!controller.signal.aborted) setError(e.message); });
     return () => controller.abort();
-  }, [week, liveKey]);
+  }, [week, liveKey, attempt]);
 
   async function send(payload: Record<string, unknown>) {
     if (!report) return;
@@ -51,7 +53,7 @@ export function WeeklyClosingView({ liveKey, onChanged }: { liveKey: number; onC
   }
 
   const alert = error && <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>;
-  if (!report) return alert || <p className="text-sm text-slate-500">Loading weekly closing…</p>;
+  if (!report) return <PageOutline shape="closing" label="weekly closing" error={error} attempt={attempt} onRetry={() => { setError(""); setAttempt(count => count + 1); }} />;
   const loading = Boolean(week) && week !== report.weekEnd;
   return <div className="grid gap-4">
     <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-white p-3 shadow-sm ring-1 ring-brand/12">

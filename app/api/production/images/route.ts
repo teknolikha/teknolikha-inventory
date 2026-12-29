@@ -7,6 +7,7 @@ import { AppAccessError, ensureMember } from "../../../../lib/invoice-data";
 const ORGANIZATION_ID = "teknolikha";
 const TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 const MAX_BYTES = 3 * 1024 * 1024;
+const MAX_SMALL = 300_000;
 
 export async function POST(request: Request) {
   try {
@@ -17,8 +18,10 @@ export async function POST(request: Request) {
     const match = /^data:([a-z/]+);base64,([A-Za-z0-9+/=]+)$/.exec(String(body.dataUrl ?? ""));
     if (!match || !TYPES.includes(match[1])) throw new AppAccessError("Choose a JPG, PNG, WebP or GIF picture.");
     if (match[2].length * 0.75 > MAX_BYTES) throw new AppAccessError("That picture is too large. Use one under 3 MB.");
+    // Without a usable small copy the board shows the full picture.
+    const small = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(String(body.smallUrl ?? "").slice(0, MAX_SMALL + 1))?.[1] ?? "";
     const id = crypto.randomUUID();
-    await getDb().insert(productionImages).values({ id, organizationId: ORGANIZATION_ID, mimeType: match[1], data: match[2], createdBy: member.name });
+    await getDb().insert(productionImages).values({ id, organizationId: ORGANIZATION_ID, mimeType: match[1], data: match[2], small: small.length < MAX_SMALL - 100 ? small : "", createdBy: member.name });
     return Response.json({ url: "/api/production/images/" + id });
   } catch (error) {
     if (error instanceof AppAccessError) return Response.json({ error: error.message }, { status: 403 });

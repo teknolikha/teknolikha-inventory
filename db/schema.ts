@@ -1,5 +1,6 @@
 import type { InvoiceColumn } from "../lib/invoice-columns";
 import {
+  customType,
   jsonb,
   bigint,
   doublePrecision,
@@ -71,12 +72,19 @@ export const users = pgTable(
   ],
 );
 
+// Text that is always saved and read in capitals, so older mixed-case rows show in capitals too.
+const upperText = customType<{ data: string; driverData: string }>({
+  dataType: () => "text",
+  toDriver: value => value.toUpperCase(),
+  fromDriver: value => value.toUpperCase(),
+});
+
 export const customers = pgTable(
   "customers",
   {
     id: text("id").primaryKey(),
     organizationId: text("organization_id").notNull(),
-    name: text("name").notNull(),
+    name: upperText("name").notNull(),
     contactName: text("contact_name").notNull().default(""),
     email: text("email").notNull().default(""),
     phone: text("phone").notNull().default(""),
@@ -376,6 +384,8 @@ export const productionImages = pgTable("production_images", {
   mimeType: text("mime_type").notNull(),
   // Base64 bytes, resized in the browser before upload (about 1600px at most).
   data: text("data").notNull(),
+  // A small JPEG copy (480px at most, base64) for card covers on the board; empty when there is none.
+  small: text("small").notNull().default(""),
   createdBy: text("created_by").notNull(),
   createdAt,
 });
