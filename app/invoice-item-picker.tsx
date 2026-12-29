@@ -5,11 +5,13 @@ import { ChevronDown } from "lucide-react";
 
 type CatalogItem = { id: string; name: string; itemType: string; isActive: number; tracksStock: number; stockQuantity: number };
 
-export function InvoiceItemPicker({ items, itemId, itemName, customLine, onSelect }: {
+export function InvoiceItemPicker({ items, itemId, itemName, customLine, optional = false, onSelect }: {
   items: CatalogItem[];
   itemId: string;
   itemName: string;
   customLine: boolean;
+  // An empty line that may be left alone.
+  optional?: boolean;
   onSelect: (id: string) => void;
 }) {
   const listId = useId();
@@ -19,8 +21,8 @@ export function InvoiceItemPicker({ items, itemId, itemName, customLine, onSelec
   const [browse, setBrowse] = useState(false);
   const [active, setActive] = useState(-1);
   useEffect(() => {
-    input.current?.setCustomValidity(itemId || customLine ? "" : "Choose an item or select Custom line.");
-  }, [itemId, customLine]);
+    input.current?.setCustomValidity(itemId || customLine || optional ? "" : "Choose an item or select Custom line.");
+  }, [itemId, customLine, optional]);
   const term = query?.trim().toLocaleLowerCase() ?? "";
   const open = browse || term.length >= 3;
   useLayoutEffect(() => {

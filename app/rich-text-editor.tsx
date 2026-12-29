@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Editor, EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Image from "@tiptap/extension-image";
@@ -49,15 +49,24 @@ async function upload(file: File) {
   return String(result.url);
 }
 
-export function RichTextEditor({ value, onChange, placeholder, disabled = false }: {
+export function RichTextEditor({ value, onChange, onUploading, placeholder, disabled = false }: {
   value: string;
   onChange: (markdown: string) => void;
+  // Told when pictures start and finish uploading: one is only in the text once it has finished.
+  onUploading?: (uploading: boolean) => void;
   placeholder?: string;
   disabled?: boolean;
 }) {
   const [uploading, setUploading] = useState(0);
   const [error, setError] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
+  const reportUploading = useEffectEvent((on: boolean) => onUploading?.(on));
+  const isUploading = uploading > 0;
+  useEffect(() => {
+    if (!isUploading) return;
+    reportUploading(true);
+    return () => reportUploading(false);
+  }, [isUploading]);
 
   async function addPictures(editor: Editor, files: File[], at?: number) {
     const pictures = files.filter(file => file.type.startsWith("image/"));

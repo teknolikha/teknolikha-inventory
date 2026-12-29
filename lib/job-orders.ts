@@ -96,7 +96,7 @@ export function cleanJobOrderTable(columns: unknown, rows: unknown): { columns: 
 
 // Splits one line of a CSV list: commas (or semicolons) between cells, and quotes around a cell that
 // holds a comma, e.g. "Dela Cruz, Juan",10,M. Two quotes inside quotes stand for one.
-function splitDelimited(line: string, delimiter: string) {
+export function splitDelimited(line: string, delimiter: string) {
   const cells: string[] = [];
   let cell = "", quoted = false;
   for (let i = 0; i < line.length; i++) {

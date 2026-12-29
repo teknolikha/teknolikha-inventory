@@ -32,6 +32,9 @@ import { CalendarView } from "./calendar-view";
 import { ProductionBoard } from "./production-board";
 import { NotificationBell } from "./notification-bell";
 import { useLiveUpdates } from "./use-live-updates";
+import { RichTextEditor } from "./rich-text-editor";
+import { ItemsAsText } from "./items-as-text";
+import { itemsToText, type TextItem } from "../lib/items-text";
 import { AppPreferencesSync, AppearanceSettings } from "./app-preferences";
 import { useLocalSetting } from "../lib/local-setting";
 import type { AppSnapshot } from "../lib/invoice-data";
@@ -1243,7 +1246,7 @@ const columnLabel = (stage: string) => stage === "Picked up" ? "Done" : stage ==
 
 // New and edited invoices: also make a Production Board card and/or a job order, saved together with the invoice.
 // Only what the invoice does not have yet is offered.
-function AlsoCreate({ value, onChange, memberId, invoiceId, onOpenLinked }: { value: AlsoCreateDraft; onChange: (next: AlsoCreateDraft) => void; memberId: string; invoiceId?: string; onOpenLinked?: (view: "production" | "jobOrders", ref: string) => void }) {
+function AlsoCreate({ busy, onUploading, value, onChange, memberId, invoiceId, onOpenLinked }: { busy: boolean; onUploading: (uploading: boolean) => void; value: AlsoCreateDraft; onChange: (patch: Partial<AlsoCreateDraft>) => void; memberId: string; invoiceId?: string; onOpenLinked?: (view: "production" | "jobOrders", ref: string) => void }) {
   const [people, setPeople] = useState<TeamMember[]>([]);
   const [existing, setExisting] = useState<Existing | null>(invoiceId ? null : { card: "", cardId: "", jobOrder: "" });
   const needPeople = value.card && !people.length;
@@ -1277,26 +1280,31 @@ function AlsoCreate({ value, onChange, memberId, invoiceId, onOpenLinked }: { va
     <p className={labelClass}>{existing.card && existing.jobOrder ? "Linked to this invoice" : "Also create"}</p>
     {existing.card ? note(cardIcon, `On the Production Board (${existing.card}).`, existing.cardId ? { label: "Open card", go: () => onOpenLinked?.("production", existing.cardId) } : undefined) : <div className={box(value.card)}>
       <label className="flex cursor-pointer items-start gap-3">
-        <input type="checkbox" className="mt-0.5 h-4 w-4 accent-brand" checked={value.card} onChange={e => onChange({ ...value, card: e.target.checked })} />
+        <input type="checkbox" className="mt-0.5 h-4 w-4 accent-brand" checked={value.card} onChange={e => onChange({ card: e.target.checked })} />
         <span><span className="flex items-center gap-1.5 text-sm font-semibold text-slate-800">{cardIcon} Production Board card</span>
           <span className="block text-xs text-slate-500">Starts in Queued and moves with this invoice&apos;s order progress.{existing.jobOrder ? ` Shows job order ${existing.jobOrder}.` : ""}</span></span>
       </label>
-      {value.card && <label className="mt-3 block pl-7 text-xs font-semibold text-slate-600">Assign to <span className="font-normal text-slate-400">optional</span>
-        <select className={inputClass} value={value.assignedTo} onChange={e => onChange({ ...value, assignedTo: e.target.value })}>
+      {value.card && <label className="mt-3 block text-xs sm:pl-7 font-semibold text-slate-600">Assign to <span className="font-normal text-slate-400">optional</span>
+        <select className={inputClass} value={value.assignedTo} onChange={e => onChange({ assignedTo: e.target.value })}>
           <option value="">Not assigned</option>
           {active.length > 0 && <optgroup label="Admins">{group("admin")}</optgroup>}
           {active.length > 0 && <optgroup label="Staff">{group("staff")}</optgroup>}
         </select></label>}
+      {value.card && <div className="mt-3 sm:pl-7">
+        <p className="mb-1.5 text-xs font-semibold text-slate-600">Description <span className="font-normal text-slate-400">optional</span></p>
+        <RichTextEditor value={value.details} disabled={busy} onChange={details => onChange({ details })} onUploading={onUploading}
+          placeholder="What to make: design, sizes, notes… Add photos with the picture button, or paste or drop them here." />
+      </div>}
     </div>}
     {existing.jobOrder ? note(orderIcon, `Job order ${existing.jobOrder} was made for this invoice.`, { label: "Open job order", go: () => onOpenLinked?.("jobOrders", existing.jobOrder.toLowerCase()) }) : <div className={box(value.jobOrder)}>
       <label className="flex cursor-pointer items-start gap-3">
-        <input type="checkbox" className="mt-0.5 h-4 w-4 accent-brand" checked={value.jobOrder} onChange={e => onChange({ ...value, jobOrder: e.target.checked })} />
+        <input type="checkbox" className="mt-0.5 h-4 w-4 accent-brand" checked={value.jobOrder} onChange={e => onChange({ jobOrder: e.target.checked })} />
         <span><span className="flex items-center gap-1.5 text-sm font-semibold text-slate-800">{orderIcon} Job order</span>
           <span className="block text-xs text-slate-500">Uses this invoice&apos;s customer, subject and pickup date. Status starts at For approval.{existing.card ? " It is added to the invoice's card." : ""}</span></span>
       </label>
       {value.jobOrder && <label className="mt-3 block pl-7 text-xs font-semibold text-slate-600">Order list
         <span className="block font-normal text-slate-500">Paste rows from Excel or Google Sheets, or type one row per line with commas between cells. Header row first (for example Name, Number, Size).</span>
-        <textarea required rows={5} className={inputClass + " font-mono text-xs"} value={value.paste} onChange={e => onChange({ ...value, paste: e.target.value })}
+        <textarea required rows={5} className={inputClass + " font-mono text-xs"} value={value.paste} onChange={e => onChange({ paste: e.target.value })}
           placeholder={"Name, Number, Size\nJUAN, 10, M\nMARIA, 7, S"} />
         {parsed.rows.length > 0 && <span className="mt-1 block font-normal text-emerald-700">{parsed.rows.length} {parsed.rows.length === 1 ? "row" : "rows"} · columns: {parsed.columns.join(", ")}</span>}
         {parsed.columns.length === 1 && parsed.rows.length > 0 && <span className="mt-1 block font-normal text-amber-700">Only one column was found. Put a comma between cells (Name, Number, Size), or paste straight from the spreadsheet.</span>}
@@ -1305,7 +1313,7 @@ function AlsoCreate({ value, onChange, memberId, invoiceId, onOpenLinked }: { va
   </section>;
 }
 
-type AlsoCreateDraft = { card: boolean; assignedTo: string; jobOrder: boolean; paste: string };
+type AlsoCreateDraft = { card: boolean; assignedTo: string; details: string; jobOrder: boolean; paste: string };
 
 function DocumentForm({ onOpened, createEntry, error, kind, document, data, sourceLines, busy, onSave, onOpenLinked }: { onOpened?: () => void; createEntry: CreateEntry; error: string | null; kind: "quote" | "invoice"; document?: Quote | Invoice; data: AppSnapshot; sourceLines: { itemId: string | null; description: string; quantity: number; unit: string; unitPrice: number }[]; busy: boolean; onSave: (payload: Record<string, unknown>) => void; onOpenLinked?: (view: "production" | "jobOrders", ref: string) => void }) {
   const isQuote = kind === "quote";
@@ -1315,8 +1323,11 @@ function DocumentForm({ onOpened, createEntry, error, kind, document, data, sour
   const creatingInvoice = !isQuote && !document?.id;
   const [creationId] = useState(() => creatingInvoice ? crypto.randomUUID() : "");
   const [deposit, setDeposit] = useState({ amount: "", method: "Cash", reference: "", paymentDate: "" });
-  const [also, setAlso] = useState<AlsoCreateDraft>({ card: false, assignedTo: "", jobOrder: false, paste: "" });
-  const alsoCreate = () => ({ card: also.card ? { assignedTo: also.assignedTo } : null, jobOrder: also.jobOrder ? parseOrderList(also.paste) : null });
+  const [also, setAlso] = useState<AlsoCreateDraft>({ card: false, assignedTo: "", details: "", jobOrder: false, paste: "" });
+  const [uploading, setUploading] = useState(false);
+  // The items as text while "Edit as text" is open (it replaces the item table); null when it is closed.
+  const [itemsText, setItemsText] = useState<string | null>(null);
+  const alsoCreate = () => ({ card: also.card ? { assignedTo: also.assignedTo, details: also.details } : null, jobOrder: also.jobOrder ? parseOrderList(also.paste) : null });
   const initialDiscountValue = (document?.discountValue ?? 0) / 100;
   const [form, setForm] = useState({
     id: document?.id || "",
@@ -1341,6 +1352,10 @@ function DocumentForm({ onOpened, createEntry, error, kind, document, data, sour
   const regularTotals = documentTotals(subtotal, form.discountType, storedDiscountValue);
   const rewardDiscount = invoice?.rewardDiscount || 0;
   const totals = { ...regularTotals, total: Math.max(0, regularTotals.total - rewardDiscount) };
+  // Invoices keep an empty line at the end for the next item. Untouched ones are not counted, checked or saved.
+  const isBlank = (line: DraftLine) => !isQuote && !line.itemId && !line.customLine && !line.description.trim() && line.quantity === 1 && !line.unitPrice;
+  const usedLines = lines.filter(line => !isBlank(line));
+  const withNextLine = (list: DraftLine[]) => isQuote || isBlank(list[list.length - 1]) ? list : [...list, { itemId: "", itemName: "", description: "", quantity: 1, unit: "pc", unitPrice: 0 }];
   function updateLine(index: number, patch: Partial<DraftLine>) {
     setLines((previous) => previous.map((line, position) => position === index ? { ...line, ...patch } : line));
   }
@@ -1353,6 +1368,12 @@ function DocumentForm({ onOpened, createEntry, error, kind, document, data, sour
   // Only a warning: the shop may still take the order and restock.
   const confirmStock = () => !shortages.length || window.confirm("Not enough stock:\n\n"
     + shortages.map(item => `• ${item.name}: ${item.available} in stock, ${item.wanted} on this invoice`).join("\n") + "\n\nSave the invoice anyway?");
+
+  // The text holds the whole list, so it replaces the lines.
+  function applyItemsText(items: TextItem[]) {
+    setLines(withNextLine(items.map(item => ({ itemId: item.itemId, itemName: item.itemName, customLine: !item.itemId, description: item.description, quantity: item.quantity, unit: pieceUnit(item.unit, item.quantity), unitPrice: item.unitPrice }))));
+    setItemsText(null);
+  }
 
   const [entry, setEntry] = useState<"customer" | number | null>(null);
   const [showError, setShowError] = useState(false);
@@ -1374,6 +1395,7 @@ function DocumentForm({ onOpened, createEntry, error, kind, document, data, sour
     const item = items.find((entry) => entry.id === id);
     if (!item) {
       updateLine(index, { customLine: true, itemId: "", itemName: "" });
+      setLines(withNextLine);
       return;
     }
     updateLine(index, {
@@ -1383,18 +1405,20 @@ function DocumentForm({ onOpened, createEntry, error, kind, document, data, sour
       unit: pieceUnit(item.unit, lines[index].quantity),
       unitPrice: item.sellingPrice / 100,
     });
+    setLines(withNextLine);
   }
 
-  return <><form onSubmit={(event) => { event.preventDefault(); if (!confirmStock()) return; onSave({ ...form, lines, ...(creatingInvoice ? { creationId, downPayment: deposit } : {}), ...(!isQuote ? { alsoCreate: alsoCreate() } : {}) }); }} className="space-y-5">
+  return <><form onSubmit={(event) => { event.preventDefault(); if (itemsText !== null && (!usedLines.length || itemsText.trim() !== itemsToText(usedLines).trim())) { window.alert("The items text is not on the invoice yet. Choose Update items or Cancel there first."); return; } if (uploading) { window.alert("A picture is still being added to the production card. Please wait a moment, then save again."); return; } if (!confirmStock()) return; onSave({ ...form, lines: usedLines, ...(creatingInvoice ? { creationId, downPayment: deposit } : {}), ...(!isQuote ? { alsoCreate: alsoCreate() } : {}) }); }} className="space-y-5">
     {isQuote ? <>
     <div className="grid gap-4 sm:grid-cols-2"><Field label="Customer"><select required className={inputClass} value={form.customerId} onChange={(event) => event.target.value === "__new" ? openEntry("customer") : setForm({ ...form, customerId: event.target.value })}><option value="" disabled>Select customer</option><option value="__new">+ New customer</option>{!isQuote && <option value={WALK_IN_ID}>{WALK_IN_NAME}</option>}{data.customers.filter((entry) => entry.id !== WALK_IN_ID && (entry.isActive || entry.id === form.customerId)).sort(byName).map((customer) => <option key={customer.id} value={customer.id}>{customer.name}</option>)}</select></Field><Field label={isQuote ? "Quote date" : "Invoice date"}><input required type="date" className={inputClass} value={isQuote ? form.quoteDate : form.invoiceDate} onChange={(event) => setForm({ ...form, [isQuote ? "quoteDate" : "invoiceDate"]: event.target.value })} /></Field></div>
     <Field label="Quote status"><select className={inputClass} value={form.status} onChange={(event) => setForm({ ...form, status: event.target.value })}><option value="draft">Draft</option><option value="sent">Sent</option><option value="approved">Approved</option><option value="declined">Declined</option></select></Field>
     <Field label="Subject" optional><input className={inputClass} value={form.subject} onChange={(event) => setForm({ ...form, subject: event.target.value })} placeholder="Project or service description" /></Field>
     </> : <Field label="Customer"><select required className={inputClass} value={form.customerId} onChange={(event) => event.target.value === "__new" ? openEntry("customer") : setForm({ ...form, customerId: event.target.value })}><option value="" disabled>Select customer</option><option value="__new">+ New customer</option>{!isQuote && <option value={WALK_IN_ID}>{WALK_IN_NAME}</option>}{data.customers.filter((entry) => entry.id !== WALK_IN_ID && (entry.isActive || entry.id === form.customerId)).sort(byName).map((customer) => <option key={customer.id} value={customer.id}>{customer.name}</option>)}</select></Field>}
-    <section><div className="mb-3 flex items-center justify-between"><div><p className={labelClass}>Line items</p><p className="mt-1 text-xs text-slate-400">Choose an item or type a custom description.</p></div><button type="button" onClick={() => setLines([...lines, { itemId: "", itemName: "", description: "", quantity: 1, unit: "pc", unitPrice: 0 }])} className={secondaryButton}><Plus size={15} /> Add line</button></div><div className="overflow-x-auto rounded-xl border border-slate-200"><table className="document-lines min-w-[600px] w-full text-left"><thead className="bg-slate-50"><tr>{(isQuote ? ["Item / description", "Qty", "Unit", "Rate", "Amount", ""] : ["Item", "Qty", "Price", "Amount", ""]).map((heading) => <th key={heading} className="px-3 py-2.5 text-[10px] font-bold uppercase tracking-[0.08em] text-slate-400">{heading}</th>)}</tr></thead><tbody className="divide-y divide-slate-100">{lines.map((line, index) => <tr key={index}><td data-label="Item" className="min-w-[220px] p-2">{!isQuote ? <><InvoiceItemPicker items={data.items} itemId={line.itemId} itemName={line.itemName} customLine={!!line.customLine && !line.itemId} onSelect={id => selectItem(index, id)} />{shortages.filter(item => item.itemId === line.itemId).map(item => <p key={item.itemId} role="alert" className="mb-1.5 flex items-start gap-1.5 rounded-lg bg-amber-50 px-2 py-1.5 text-xs font-semibold text-amber-900"><PackageX size={14} className="mt-px shrink-0" />{item.available ? `Not enough stock: only ${item.available} left, ${item.wanted} on this invoice.` : `Out of stock: ${item.wanted} on this invoice.`}</p>)}</> : <select aria-label="Line item" className="mb-1.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs outline-none focus:border-brand" value={line.itemId} onChange={(event) => selectItem(index, event.target.value)}><option value="__new">+ New item</option><option value="">Custom line</option>{line.itemId && !data.items.some((item) => item.id === line.itemId) && <option value={line.itemId}>{line.itemName}</option>}{data.items.filter((item) => item.isActive || item.id === line.itemId).map((item) => <option key={item.id} value={item.id}>{item.id === line.itemId ? line.itemName : item.name}</option>)}</select>}{(isQuote || (line.customLine && !line.itemId) || ((line.itemId || line.customLine) && (line.description || line.showDetails))) && <label><textarea rows={2} required={!line.itemId} aria-label="Line description" className="w-full resize-y rounded-lg border border-brand-soft px-2 py-1.5 text-xs leading-4 outline-none focus:border-brand" value={line.description} onChange={(event) => updateLine(index, { description: event.target.value })} placeholder={line.itemId ? "Additional description (optional)" : "Description"} /></label>}{!isQuote && (line.itemId || line.customLine) && (line.showDetails
+    <section><div className="mb-3 flex items-center justify-between"><div><p className={labelClass}>Line items</p><p className="mt-1 text-xs text-slate-400">Choose an item or type a custom description.</p></div><div className="flex flex-wrap justify-end gap-2">{!isQuote && itemsText === null && <button type="button" onClick={() => setItemsText(itemsToText(usedLines))} className={secondaryButton}><Pencil size={15} /> Edit as text</button>}{itemsText === null && <button type="button" onClick={() => setLines([...lines, { itemId: "", itemName: "", description: "", quantity: 1, unit: "pc", unitPrice: 0 }])} className={secondaryButton}><Plus size={15} /> Add line</button>}</div></div>
+      {itemsText !== null ? <ItemsAsText value={itemsText} onChange={setItemsText} catalog={data.items} current={usedLines} onApply={applyItemsText} onClose={() => setItemsText(null)} /> : <div className="overflow-x-auto rounded-xl border border-slate-200"><table className="document-lines min-w-[600px] w-full text-left"><thead className="bg-slate-50"><tr>{(isQuote ? ["Item / description", "Qty", "Unit", "Rate", "Amount", ""] : ["Item", "Qty", "Price", "Amount", ""]).map((heading) => <th key={heading} className="px-3 py-2.5 text-[10px] font-bold uppercase tracking-[0.08em] text-slate-400">{heading}</th>)}</tr></thead><tbody className="divide-y divide-slate-100">{lines.map((line, index) => <tr key={index}><td data-label="Item" className="min-w-[220px] p-2">{!isQuote ? <><InvoiceItemPicker items={data.items} itemId={line.itemId} itemName={line.itemName} customLine={!!line.customLine && !line.itemId} optional={isBlank(line) && usedLines.length > 0} onSelect={id => selectItem(index, id)} />{shortages.filter(item => item.itemId === line.itemId).map(item => <p key={item.itemId} role="alert" className="mb-1.5 flex items-start gap-1.5 rounded-lg bg-amber-50 px-2 py-1.5 text-xs font-semibold text-amber-900"><PackageX size={14} className="mt-px shrink-0" />{item.available ? `Not enough stock: only ${item.available} left, ${item.wanted} on this invoice.` : `Out of stock: ${item.wanted} on this invoice.`}</p>)}</> : <select aria-label="Line item" className="mb-1.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs outline-none focus:border-brand" value={line.itemId} onChange={(event) => selectItem(index, event.target.value)}><option value="__new">+ New item</option><option value="">Custom line</option>{line.itemId && !data.items.some((item) => item.id === line.itemId) && <option value={line.itemId}>{line.itemName}</option>}{data.items.filter((item) => item.isActive || item.id === line.itemId).map((item) => <option key={item.id} value={item.id}>{item.id === line.itemId ? line.itemName : item.name}</option>)}</select>}{(isQuote || (line.customLine && !line.itemId) || ((line.itemId || line.customLine) && (line.description || line.showDetails))) && <label><textarea rows={2} required={!line.itemId} aria-label="Line description" className="w-full resize-y rounded-lg border border-brand-soft px-2 py-1.5 text-xs leading-4 outline-none focus:border-brand" value={line.description} onChange={(event) => updateLine(index, { description: event.target.value })} placeholder={line.itemId ? "Additional description (optional)" : "Description"} /></label>}{!isQuote && (line.itemId || line.customLine) && (line.showDetails
       ? <label className="mt-1.5 flex items-center gap-2 text-xs text-slate-500">Unit<input aria-label="Unit" required className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-sm outline-none focus:border-brand" value={line.unit} onChange={(event) => updateLine(index, { unit: event.target.value })} /></label>
-      : <button type="button" className="mt-1 text-xs font-semibold text-blue-700 hover:underline" onClick={() => updateLine(index, { showDetails: true })}>{line.description || line.customLine ? "Change unit" : "Add description or unit"}</button>)}</td><td data-label="Quantity" className="w-20 p-2"><input aria-label="Quantity" required min="1" step="1" inputMode="numeric" type="number" className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-sm outline-none focus:border-brand" value={line.quantity} onChange={(event) => { const quantity = Number(event.target.value); updateLine(index, { quantity, unit: pieceUnit(line.unit, quantity) }); }} /></td>{isQuote && <td data-label="Unit" className="w-24 p-2"><input aria-label="Unit" required className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-sm outline-none focus:border-brand" value={line.unit} onChange={(event) => updateLine(index, { unit: event.target.value })} /></td>}<td data-label={isQuote ? "Rate" : "Price"} className="w-28 p-2"><input aria-label="Rate" required min="0" step="0.01" type="number" className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-right text-sm outline-none focus:border-brand" value={line.unitPrice} onChange={(event) => updateLine(index, { unitPrice: Number(event.target.value) })} /></td><td data-label="Amount" className="w-28 p-2 text-right text-sm font-bold text-slate-700">{money(Math.round(line.quantity * line.unitPrice * 100))}</td><td className="w-10 p-2"><button type="button" disabled={lines.length === 1} onClick={() => setLines(lines.filter((_, current) => current !== index))} className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-30" aria-label="Remove line"><Trash2 size={15} /></button></td></tr>)}</tbody></table></div>
-      {!isQuote && <p className="mt-2 text-right text-sm text-slate-600">Total items: <strong className="text-slate-900">{totalQuantity(lines) || "0"}</strong></p>}</section>
+      : <button type="button" className="mt-1 text-xs font-semibold text-blue-700 hover:underline" onClick={() => updateLine(index, { showDetails: true })}>{line.description || line.customLine ? "Change unit" : "Add description or unit"}</button>)}</td><td data-label="Quantity" className="w-20 p-2"><input aria-label="Quantity" required min="1" step="1" inputMode="numeric" type="number" className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-sm outline-none focus:border-brand" value={line.quantity} onChange={(event) => { const quantity = Number(event.target.value); updateLine(index, { quantity, unit: pieceUnit(line.unit, quantity) }); }} /></td>{isQuote && <td data-label="Unit" className="w-24 p-2"><input aria-label="Unit" required className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-sm outline-none focus:border-brand" value={line.unit} onChange={(event) => updateLine(index, { unit: event.target.value })} /></td>}<td data-label={isQuote ? "Rate" : "Price"} className="w-28 p-2"><input aria-label="Rate" required min="0" step="0.01" type="number" className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-right text-sm outline-none focus:border-brand" value={line.unitPrice} onChange={(event) => updateLine(index, { unitPrice: Number(event.target.value) })} /></td><td data-label="Amount" className="w-28 p-2 text-right text-sm font-bold text-slate-700">{money(Math.round(line.quantity * line.unitPrice * 100))}</td><td className="w-10 p-2"><button type="button" disabled={lines.length === 1} onClick={() => setLines(lines.filter((_, current) => current !== index))} className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-30" aria-label="Remove line"><Trash2 size={15} /></button></td></tr>)}</tbody></table></div>}
+      {!isQuote && itemsText === null && <p className="mt-2 text-right text-sm text-slate-600">Total items: <strong className="text-slate-900">{totalQuantity(usedLines) || "0"}</strong></p>}</section>
     {isQuote ? <>
     <section className="rounded-2xl border border-slate-200 bg-slate-50 p-4"><div className="grid gap-4 sm:grid-cols-2"><Field label="Discount"><select className={inputClass} value={form.discountType} onChange={(event) => setForm({ ...form, discountType: event.target.value as DiscountType, discountValue: 0 })}><option value="none">No discount</option><option value="percent">Percentage (%)</option><option value="amount">Exact amount (PHP)</option></select></Field>{form.discountType !== "none" ? <Field label={form.discountType === "percent" ? "Discount percentage" : "Discount amount (PHP)"}><input min="0" max={form.discountType === "percent" ? 100 : undefined} step="0.01" type="number" className={inputClass} value={form.discountValue} onChange={(event) => setForm({ ...form, discountValue: Number(event.target.value) })} /></Field> : <div />}</div><div className="mt-4 ml-auto max-w-xs space-y-2 rounded-xl bg-white p-3 text-sm shadow-sm ring-1 ring-slate-200"><div className="flex justify-between text-slate-600"><span>Subtotal</span><strong>{money(subtotal)}</strong></div>{totals.discountAmount ? <div className="flex justify-between text-slate-600"><span>{discountLabel(form.discountType, storedDiscountValue)}</span><strong>-{money(totals.discountAmount)}</strong></div> : null}<div className="flex justify-between border-t border-slate-200 pt-2 text-base font-bold text-brand-strong">{rewardDiscount > 0 && <span>Rewards redeemed · −{money(rewardDiscount)}</span>}<span>Total</span><span>{money(totals.total)}</span></div></div></section>
     <Field label="Terms & conditions" optional><textarea className={inputClass} rows={3} value={form.terms} onChange={(event) => setForm({ ...form, terms: event.target.value })} /></Field>
@@ -1412,7 +1436,7 @@ function DocumentForm({ onOpened, createEntry, error, kind, document, data, sour
         <Field label="Payment method"><select className={inputClass} value={deposit.method} onChange={(event) => setDeposit({ ...deposit, method: event.target.value })}>{paymentMethods.map((method) => <option key={method}>{method}</option>)}</select></Field>
         <Field label="Reference" optional><input className={inputClass} value={deposit.reference} onChange={(event) => setDeposit({ ...deposit, reference: event.target.value })} /></Field>
       </div>}
-    {!isQuote && <AlsoCreate value={also} onChange={setAlso} memberId={data.member.id} invoiceId={document?.id || undefined} onOpenLinked={onOpenLinked} />}
+    {!isQuote && <AlsoCreate busy={busy} onUploading={setUploading} value={also} onChange={patch => setAlso(old => ({ ...old, ...patch }))} memberId={data.member.id} invoiceId={document?.id || undefined} onOpenLinked={onOpenLinked} />}
     {/* A hidden required field would block saving silently, so open the section when one is invalid. */}
     <details className="rounded-xl border border-slate-200 p-4" onInvalid={(event) => { event.currentTarget.open = true; }}>
       <summary className="cursor-pointer text-sm font-semibold">More options <span className="font-normal text-slate-500">dates, discount, subject, terms</span></summary>
