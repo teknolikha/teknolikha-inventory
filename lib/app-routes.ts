@@ -13,6 +13,7 @@ export const VIEW_PATHS = {
   rewards: "rewards",
   expenses: "expenses",
   closing: "weekly-closing",
+  payroll: "payroll",
   logs: "logs",
   reports: "reports",
   settings: "settings",

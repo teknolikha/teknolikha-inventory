@@ -3,11 +3,11 @@
 import { useEffect, useState } from "react";
 import { PageOutline } from "./loading-screens";
 import { ChevronLeft, ChevronRight, CircleCheck } from "lucide-react";
-import { addDays, weekEndOf } from "../lib/cash";
+import { addDays, manilaDay, weekEndOf } from "../lib/cash";
 import { displayDate } from "../lib/document-format";
 import type { ClosingBranch, ClosingLine, ClosingReport } from "../lib/weekly-closing";
 
-// Weekly closing (admins): every Saturday, record the cash each branch's staff handed over.
+// Weekly closing (admins): every Saturday, or earlier before a holiday, record the cash each branch's staff handed over.
 
 const money = (cents: number) => (cents / 100).toLocaleString("en-PH", { style: "currency", currency: "PHP" });
 const expected = (line: ClosingLine) => line.opening + line.cashReceived - line.expenses;
@@ -55,17 +55,19 @@ export function WeeklyClosingView({ liveKey, onChanged }: { liveKey: number; onC
   const alert = error && <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>;
   if (!report) return <PageOutline shape="closing" label="weekly closing" error={error} attempt={attempt} onRetry={() => { setError(""); setAttempt(count => count + 1); }} />;
   const loading = Boolean(week) && week !== report.weekEnd;
+  const currentWeek = weekEndOf(report.today);
   return <div className="grid gap-4">
     <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-white p-3 shadow-sm ring-1 ring-brand/12">
       <button type="button" aria-label="Previous week" disabled={busy || loading} className={secondaryButton} onClick={() => setWeek(addDays(report.weekEnd, -7))}><ChevronLeft size={16} /></button>
       <p className="min-w-0 flex-1 text-center text-sm"><strong className="block text-slate-900">Week ending Saturday, {displayDate(report.weekEnd)}</strong>
         <span className="text-xs text-slate-500">{displayDate(report.weekStart)} to {displayDate(report.weekEnd)}</span></p>
-      <button type="button" aria-label="Next week" disabled={busy || loading || report.weekEnd >= weekEndOf(report.today)} className={secondaryButton} onClick={() => setWeek(addDays(report.weekEnd, 7))}><ChevronRight size={16} /></button>
+      <button type="button" aria-label="Next week" disabled={busy || loading || report.weekEnd >= currentWeek} className={secondaryButton} onClick={() => setWeek(addDays(report.weekEnd, 7))}><ChevronRight size={16} /></button>
+      {report.weekEnd !== currentWeek && <button type="button" disabled={busy || loading} className={secondaryButton} onClick={() => setWeek(currentWeek)}>This week</button>}
     </div>
     {alert}
-    {!report.due && <p className="rounded-xl bg-sky-50 px-3 py-2 text-sm text-sky-900">This week is still open. These are the figures so far; you can record it from Saturday.</p>}
+    {!report.due && <p className="rounded-xl bg-sky-50 px-3 py-2 text-sm text-sky-900">This week is not finished yet, but you can record it now if the staff hand over the cash early, for example before a holiday. Cash and expenses entered after that go to next week.</p>}
     {report.withoutBranch.length > 0 && <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900">Not included because they have no branch: {report.withoutBranch.join(", ")}. Set their branch in Settings.</p>}
-    {report.branches.map(branch => <BranchClosing key={branch.id + report.weekEnd + (branch.closed?.id ?? "")} branch={branch} due={report.due} busy={busy || loading}
+    {report.branches.map(branch => <BranchClosing key={branch.id + report.weekEnd + (branch.closed?.id ?? "")} branch={branch} due={report.due} canRecord={report.canRecord} weekEnd={report.weekEnd} busy={busy || loading}
       onRecord={(handedOver, note) => void send({ action: "record", branchId: branch.id, handedOver, note })}
       onReopen={() => { if (window.confirm(`Reopen ${branch.name} for this week? The recorded amounts are removed and you can enter them again.`)) void send({ action: "reopen", branchId: branch.id }); }} />)}
     <section className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-brand/12">
@@ -81,8 +83,8 @@ export function WeeklyClosingView({ liveKey, onChanged }: { liveKey: number; onC
   </div>;
 }
 
-function BranchClosing({ branch, due, busy, onRecord, onReopen }: {
-  branch: ClosingBranch; due: boolean; busy: boolean;
+function BranchClosing({ branch, due, canRecord, weekEnd, busy, onRecord, onReopen }: {
+  branch: ClosingBranch; due: boolean; canRecord: boolean; weekEnd: string; busy: boolean;
   onRecord: (handedOver: Record<string, string>, note: string) => void; onReopen: () => void;
 }) {
   // Left empty on purpose: type the cash actually counted, not the figure the app expects.
@@ -90,15 +92,16 @@ function BranchClosing({ branch, due, busy, onRecord, onReopen }: {
   const [note, setNote] = useState("");
   const { lines, closed } = branch;
   const given = (line: ClosingLine) => line.handedOver ?? Math.round((Number(handed[line.userId]) || 0) * 100);
-  const entering = due && !closed;
+  const entering = canRecord && !closed && !branch.skipped;
+  const closedDay = closed ? manilaDay(new Date(closed.createdAt)) : "";
   const showHanded = entering || Boolean(closed);
   const cell = "px-3 py-2.5 text-right tabular-nums whitespace-nowrap";
   const signed = (cents: number) => <span className={cents < 0 ? "text-rose-700" : ""}>{money(cents)}</span>;
   return <form onSubmit={event => { event.preventDefault(); onRecord(handed, note); }} className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-brand/12">
     <div className="flex flex-wrap items-center justify-between gap-2 bg-brand-tint/60 px-5 py-3">
       <h2 className="text-sm font-bold uppercase tracking-wide text-brand-strong">{branch.name}</h2>
-      {closed ? <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700"><CircleCheck size={15} /> Recorded by {closed.closedBy}</span>
-        : <span className="text-xs font-semibold text-amber-700">{due ? "Not recorded yet" : "In progress"}</span>}
+      {closed ? <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700"><CircleCheck size={15} /> Recorded by {closed.closedBy} on {displayDate(closedDay)}</span>
+        : <span className="text-xs font-semibold text-amber-700">{branch.skipped ? "Included in a later closing" : due ? "Not recorded yet" : "In progress"}</span>}
     </div>
     {!lines.length ? <p className="px-5 py-4 text-sm text-slate-500">No staff in this branch.</p> : <>
       <div className="overflow-x-auto"><table aria-label={`${branch.name} closing`} className="w-full min-w-[720px] text-left text-sm">
@@ -118,6 +121,7 @@ function BranchClosing({ branch, due, busy, onRecord, onReopen }: {
           {showHanded && <><td className={cell}>{money(total(lines, given))}</td><td className={cell}>{signed(total(lines, expected) - total(lines, given))}</td></>}
         </tr></tfoot>
       </table></div>
+      {closed && closedDay < weekEnd && <p className="border-t border-slate-100 px-5 py-3 text-sm text-slate-600">Recorded early. Cash and expenses entered after this go to next week, under “From before”.</p>}
       {closed?.note && <p className="whitespace-pre-wrap border-t border-slate-100 px-5 py-3 text-sm text-slate-600">Note: {closed.note}</p>}
       {entering && <div className="flex flex-wrap items-center gap-3 border-t border-slate-100 px-5 py-3">
         <input aria-label={`${branch.name} note`} placeholder="Note (optional), e.g. reason for a difference" maxLength={1000} disabled={busy} className={inputClass + " min-w-[min(100%,14rem)] flex-1"} value={note} onChange={event => setNote(event.target.value)} />

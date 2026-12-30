@@ -443,3 +443,56 @@ export const weeklyClosingLines = pgTable("weekly_closing_lines", {
   expenses: integer("expenses").notNull(),
   handedOver: integer("handed_over").notNull(),
 }, table => [primaryKey({ name: "weekly_closing_lines_pk", columns: [table.closingId, table.userId] })]);
+
+// Payroll. People are kept apart from app accounts because some (sewers) have none; a linked account sees its own payslips.
+export const payrollStaff = pgTable("payroll_staff", {
+  id: text("id").primaryKey(),
+  organizationId: text("organization_id").notNull(),
+  name: text("name").notNull(),
+  userId: text("user_id"),
+  payType: text("pay_type").$type<"fixed" | "daily" | "varies">().notNull(),
+  position: text("position").notNull().default(""),
+  // half: paid on the 15th and 30th. weekly: paid every Friday. oncall: paid for the dates they worked, at any time.
+  schedule: text("schedule").$type<"half" | "weekly" | "oncall">().notNull().default("half"),
+  // Centavos per pay period or per day; 0 when the amount is typed each payday.
+  rate: integer("rate").notNull(),
+  active: boolean("active").notNull().default(true),
+  createdAt,
+  updatedAt,
+}, table => [uniqueIndex("payroll_staff_user_unique").on(table.userId)]);
+
+export const payrollAdvances = pgTable("payroll_advances", {
+  id: text("id").primaryKey(),
+  staffId: text("staff_id").notNull().references(() => payrollStaff.id),
+  day: text("day").notNull(),
+  amount: integer("amount").notNull(),
+  note: text("note").notNull().default(""),
+  createdBy: text("created_by").notNull(),
+  createdAt,
+}, table => [index("payroll_advances_staff_idx").on(table.staffId)]);
+
+// One per person and pay period, with the rate as it was. expenseId is the Salary expense made with it.
+export const payslips = pgTable("payslips", {
+  id: text("id").primaryKey(),
+  staffId: text("staff_id").notNull().references(() => payrollStaff.id),
+  staffName: text("staff_name").notNull(),
+  position: text("position").notNull().default(""),
+  schedule: text("schedule").$type<"half" | "weekly" | "oncall">().notNull().default("half"),
+  periodStart: text("period_start").notNull(),
+  periodEnd: text("period_end").notNull(),
+  payday: text("payday").notNull(),
+  paidOn: text("paid_on").notNull(),
+  payType: text("pay_type").$type<"fixed" | "daily" | "varies">().notNull(),
+  rate: integer("rate").notNull(),
+  days: real("days").notNull().default(0),
+  basic: integer("basic").notNull(),
+  overtime: integer("overtime").notNull(),
+  bonus: integer("bonus").notNull(),
+  deductions: integer("deductions").notNull(),
+  advance: integer("advance").notNull(),
+  net: integer("net").notNull(),
+  note: text("note").notNull().default(""),
+  expenseId: text("expense_id"),
+  createdBy: text("created_by").notNull(),
+  createdAt,
+}, table => [uniqueIndex("payslips_period_unique").on(table.staffId, table.periodStart)]);

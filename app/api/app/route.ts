@@ -16,6 +16,7 @@ import {
   archivedYears,
   customers,
   expenseCategories,
+  payslips,
   expenses,
   invoiceItems,
   invoices,
@@ -575,6 +576,12 @@ async function voidInvoice(data: RecordInput) {
   await syncInvoiceStock(invoice.id);
 }
 
+// An expense made by Payroll must keep matching its payslip.
+async function notFromPayroll(expenseId: string) {
+  const [slip] = await getDb().select({ id: payslips.id }).from(payslips).where(eq(payslips.expenseId, expenseId)).limit(1);
+  if (slip) throw new AppAccessError("This expense was made by Payroll. Undo the payment in the Payroll menu instead.");
+}
+
 async function saveExpense(data: RecordInput, member: AppMember) {
   const db = getDb();
   const now = new Date().toISOString();
@@ -600,6 +607,7 @@ async function saveExpense(data: RecordInput, member: AppMember) {
   };
   if (id) {
     await ownExpense(id, member);
+    await notFromPayroll(id);
     await db.update(expenses).set(values).where(eq(expenses.id, id));
   } else {
     await db.insert(expenses).values({
@@ -615,6 +623,7 @@ async function deleteExpense(data: RecordInput, member: AppMember) {
   const id = required(data.id, "Expense");
   const db = getDb();
   const removed = await ownExpense(id, member);
+  await notFromPayroll(id);
   await db.delete(expenses).where(eq(expenses.id, id));
   return removed.expenseDate;
 }

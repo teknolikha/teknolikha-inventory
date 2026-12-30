@@ -2,12 +2,12 @@ import { and, eq, gt } from "drizzle-orm";
 import { auth } from "@/auth";
 import { getDb, withWriteTransaction } from "../../../db";
 import { activityLogs, weeklyClosingLines, weeklyClosings } from "../../../db/schema";
-import { isSaturday, latestSaturday, manilaDay } from "../../../lib/cash";
+import { isSaturday } from "../../../lib/cash";
 import { AppAccessError, ensureMember, requireAdmin } from "../../../lib/invoice-data";
 import { notifyPeople } from "../../../lib/notifications";
-import { closingReport } from "../../../lib/weekly-closing";
+import { closingReport, defaultWeek } from "../../../lib/weekly-closing";
 
-// Weekly closing (admins only): figures for one week, and recording what each branch handed over on Saturday.
+// Weekly closing (admins only): figures for one week, and recording what each branch handed over (Saturday, or earlier in the week).
 const ORGANIZATION_ID = "teknolikha";
 const peso = (cents: number) => (cents / 100).toLocaleString("en-PH", { style: "currency", currency: "PHP" });
 const day = (value: string) => new Date(value + "T00:00:00Z").toLocaleDateString("en-PH", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
@@ -31,7 +31,7 @@ export async function GET(request: Request) {
   try {
     await currentAdmin();
     const week = new URL(request.url).searchParams.get("week") ?? "";
-    return Response.json(await closingReport(isSaturday(week) ? week : latestSaturday(manilaDay())));
+    return Response.json(await closingReport(isSaturday(week) ? week : await defaultWeek()));
   } catch (error) {
     return failure(error);
   }
@@ -56,7 +56,7 @@ export async function POST(request: Request) {
         actorId: member.id, actorName: member.name, action, reference: branch.name + " · week ending " + day(weekEnd), amount });
 
       if (body.action === "record") {
-        if (!report.due) throw new AppAccessError("This week can be recorded from Saturday, " + day(weekEnd) + ".");
+        if (!report.canRecord) throw new AppAccessError("The week ending " + day(weekEnd) + " has not started yet.");
         if (branch.closed) throw new AppAccessError("This week is already recorded for " + branch.name + ".");
         if (!branch.lines.length) throw new AppAccessError(branch.name + " has no staff to record.");
         const handed = (body.handedOver ?? {}) as Record<string, unknown>;

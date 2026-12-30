@@ -48,6 +48,8 @@
     { "idx": 31, "version": "7", "when": 1796601628000, "tag": "0031_branches", "breakpoints": true },
     { "idx": 32, "version": "7", "when": 1796601629000, "tag": "0032_invoice_pickup_branch", "breakpoints": true },
     { "idx": 33, "version": "7", "when": 1796601630000, "tag": "0033_weekly_closings", "breakpoints": true },
-    { "idx": 34, "version": "7", "when": 1796601631000, "tag": "0034_production_image_small", "breakpoints": true }
+    { "idx": 34, "version": "7", "when": 1796601631000, "tag": "0034_production_image_small", "breakpoints": true },
+    { "idx": 35, "version": "7", "when": 1796601632000, "tag": "0035_payroll", "breakpoints": true },
+    { "idx": 36, "version": "7", "when": 1796601633000, "tag": "0036_payroll_schedule", "breakpoints": true }
   ]
 }

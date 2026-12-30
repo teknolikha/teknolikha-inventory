@@ -26,7 +26,7 @@ import {
   Users,
   WalletCards,
   X,
-  CalendarDays, SquareKanban, Sun, PackageX, Hammer, HandCoins,
+  CalendarDays, SquareKanban, Sun, PackageX, Hammer, HandCoins, Banknote,
 } from "lucide-react";
 import { CalendarView } from "./calendar-view";
 import { ProductionBoard } from "./production-board";
@@ -54,6 +54,7 @@ import { loadDocumentLogo, showPrintablePdf } from "../lib/document-print";
 import { PdfTemplateSettings } from "./pdf-template-settings";
 import { addDays, handCash, manilaDay } from "../lib/cash";
 import { WeeklyClosingView } from "./weekly-closing-view";
+import { PayrollView } from "./payroll-view";
 import { PaymentsView } from "./payments-view";
 import { InventoryView } from "./inventory-view";
 import { JobOrdersView } from "./job-orders-view";
@@ -398,6 +399,7 @@ export default function InvoiceApp({ initialData, initialPath }: { initialData: 
     { value: "inventory", label: "Inventory", icon: Package },
     { value: "rewards", label: "Rewards", icon: Gift },
     { value: "expenses", label: "Expenses", icon: WalletCards },
+    { value: "payroll", label: data.member.role === "admin" ? "Payroll" : "My Payslips", icon: Banknote },
     ...(data.member.role === "admin" ? [{ value: "closing" as const, label: "Weekly Closing", icon: HandCoins }, { value: "logs" as const, label: "Logs", icon: History }, { value: "reports" as const, label: "Reports", icon: ChartColumn }] : []),
     { value: "settings", label: "Settings", icon: Settings },
   ];
@@ -410,7 +412,9 @@ export default function InvoiceApp({ initialData, initialPath }: { initialData: 
     invoices: { eyebrow: "Accounts receivable", title: "Invoices", description: "Track every invoice and the payments received against it." },
     rewards: { eyebrow: "Customer loyalty", title: "Rewards", description: "Earn 1 point per ₱100 paid. Redeem 100 points for ₱100 off an invoice." },
     expenses: { eyebrow: "Money out", title: "Expenses", description: "Record operational costs and manage expense categories." },
-    closing: { eyebrow: "Every Saturday", title: "Weekly Closing", description: "Check each branch's cash for the week and record what was handed over." },
+    closing: { eyebrow: "Every Saturday, or earlier", title: "Weekly Closing", description: "Check each branch's cash for the week and record what was handed over." },
+    payroll: data.member.role === "admin" ? { eyebrow: "Salaries", title: "Payroll", description: "Pay salaries, record cash advances and print payslips." }
+      : { eyebrow: "Salary", title: "My Payslips", description: "Your salary payments and cash advances. Only you and the admin can see them." },
     payments: { eyebrow: "Money in", title: "Payments", description: "Check payments received by date and method." },
     jobOrders: { eyebrow: "Production", title: "Job Orders", description: "Save each customer's order list for production, pasted straight from a spreadsheet." },
     production: { eyebrow: "Workshop", title: "Production Board", description: "Track each order from queued to done. Moving a card also updates its invoice's order progress." },
@@ -500,6 +504,7 @@ export default function InvoiceApp({ initialData, initialPath }: { initialData: 
             customerError={error} renderCustomerForm={(onSave, saving) => <CustomerForm busy={saving} onSave={onSave} />}
             createCustomer={(payload) => new Promise<string | null>((resolve) => { void createEntry("customer", payload, (_snapshot, id) => resolve(id)).then((saved) => { if (!saved) resolve(null); }); })} />}
           {view === "closing" && isAdminMember && <WeeklyClosingView liveKey={liveKey} onChanged={reloadSnapshot} />}
+          {view === "payroll" && <PayrollView liveKey={liveKey} company={data.organization} onChanged={reloadSnapshot} />}
           {view === "logs" && data.member.role === "admin" && <LogsView liveKey={liveKey} />}
           {view === "reports" && data.member.role === "admin" && <ReportsView data={data} />}
           {view === "settings" ? <SettingsView onSaveTemplate={(kind, template) => mutate("savePdfTemplate", { kind, template }, kind + " template saved")} passwordError={error} data={data} busy={busy} onChangePassword={(payload) => mutate("changePassword", payload, "Password changed")} onSaveOrganization={(payload) => mutate("saveOrganization", payload, "Organization profile updated")} onSaveCategory={(payload) => mutate("saveExpenseCategory", payload, "Expense category saved")} onDeleteCategory={(id) => mutate("deleteExpenseCategory", { id }, "Expense category deleted")} onUser={() => setModal({ kind: "user" })} onUpdateUser={(id) => setModal({ kind: "user", id })} /> : null}

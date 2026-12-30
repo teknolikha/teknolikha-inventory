@@ -1,17 +1,18 @@
-import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, ne } from "drizzle-orm";
 import { getDb } from "../db";
 import { branches, expenses, payments, users, weeklyClosingLines, weeklyClosings } from "../db/schema";
-import { addDays, handCash, latestSaturday, manilaDay } from "./cash";
+import { addDays, handCash, latestSaturday, manilaDay, weekEndOf } from "./cash";
 
 // Weekly cash closing per branch: what each staff member should be holding at the end of Saturday, and what they
 // handed over. Uses the Dashboard's rule: cash payments they recorded minus all their expenses.
+// The current week can be recorded before Saturday (holidays); cash that comes in after that carries into the next week.
 
 const ORGANIZATION_ID = "teknolikha";
 
 export type ClosingLine = { userId: string; name: string; opening: number; cashReceived: number; otherReceived: number; expenses: number; handedOver: number | null };
-export type ClosingBranch = { id: string; name: string; closed: { id: string; note: string; closedBy: string; createdAt: string; latest: boolean } | null; lines: ClosingLine[] };
+export type ClosingBranch = { id: string; name: string; closed: { id: string; note: string; closedBy: string; createdAt: string; latest: boolean } | null; skipped: boolean; lines: ClosingLine[] };
 export type ClosingHistory = { id: string; branch: string; weekEnd: string; closedBy: string; expected: number; handedOver: number };
-export type ClosingReport = { today: string; weekStart: string; weekEnd: string; due: boolean; branches: ClosingBranch[]; withoutBranch: string[]; history: ClosingHistory[] };
+export type ClosingReport = { today: string; weekStart: string; weekEnd: string; due: boolean; branches: ClosingBranch[]; canRecord: boolean; withoutBranch: string[]; history: ClosingHistory[] };
 
 export async function closingReport(weekEnd: string): Promise<ClosingReport> {
   const db = getDb();
@@ -45,7 +46,7 @@ export async function closingReport(weekEnd: string): Promise<ClosingReport> {
   }
 
   return {
-    today, weekStart, weekEnd, due: weekEnd <= today,
+    today, weekStart, weekEnd, due: weekEnd <= today, canRecord: weekEnd <= weekEndOf(today),
     withoutBranch: staff.filter(person => person.status === "active" && !branchRows.some(branch => branch.id === person.branchId)).map(person => person.name),
     branches: branchRows.map(branch => {
       const closing = closings.find(row => row.branchId === branch.id && row.weekEnd === weekEnd);
@@ -57,6 +58,8 @@ export async function closingReport(weekEnd: string): Promise<ClosingReport> {
           .filter(({ line, active }) => active || line.opening || line.cashReceived || line.otherReceived || line.expenses).map(({ line }) => line);
       return {
         ...branch, lines,
+        // Not recorded, but a later week is: its cash was already counted there.
+        skipped: !closing && closings.some(row => row.branchId === branch.id && row.weekEnd > weekEnd),
         closed: closing ? { id: closing.id, note: closing.note, closedBy: closing.closedBy, createdAt: closing.createdAt,
           latest: !closings.some(row => row.branchId === branch.id && row.weekEnd > closing.weekEnd) } : null,
       };
@@ -70,7 +73,13 @@ export async function closingReport(weekEnd: string): Promise<ClosingReport> {
   };
 }
 
-// Branches with staff that have not been closed for the latest Saturday.
+// The week to open first: the latest Saturday while a branch still needs it, otherwise the current week.
+export async function defaultWeek() {
+  const today = manilaDay();
+  return (await openBranches()).length ? latestSaturday(today) : weekEndOf(today);
+}
+
+// Branches with staff that have not been closed for the latest Saturday (or a later week, which includes it).
 export async function openBranches() {
   const weekEnd = latestSaturday(manilaDay());
   const db = getDb();
@@ -78,7 +87,7 @@ export async function openBranches() {
     db.selectDistinct({ id: branches.id, name: branches.name }).from(branches)
       .innerJoin(users, and(eq(users.branchId, branches.id), ne(users.role, "admin"), eq(users.status, "active")))
       .where(eq(branches.organizationId, ORGANIZATION_ID)).orderBy(asc(branches.name)),
-    db.select({ branchId: weeklyClosings.branchId }).from(weeklyClosings).where(and(eq(weeklyClosings.organizationId, ORGANIZATION_ID), eq(weeklyClosings.weekEnd, weekEnd))),
+    db.select({ branchId: weeklyClosings.branchId }).from(weeklyClosings).where(and(eq(weeklyClosings.organizationId, ORGANIZATION_ID), gte(weeklyClosings.weekEnd, weekEnd))),
   ]);
   return rows.filter(row => !closed.some(entry => entry.branchId === row.id)).map(row => row.name);
 }
